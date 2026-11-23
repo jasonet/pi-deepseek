@@ -9,7 +9,7 @@ export const POJIA_SOURCE = "536ece244b081d10c49b36f1d8f11247dd0f9050";
 export const POJIA_REVISION = 1;
 export const POJIA_LICENSE = `Pojia-next DSH integration
 Source: https://github.com/z91772524-ai/pojia-next/tree/${POJIA_SOURCE}
-Adapted for DSH 0.2.1-alpha.1 by Taosi; only the managed installation is patched.
+Adapted for DSH 0.2.2-rc.5 by Taosi; only the managed installation is patched.
 
 MIT License
 Copyright (c) 2026 z91772524-ai

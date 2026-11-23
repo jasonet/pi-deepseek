@@ -11,7 +11,7 @@ import lockfile from "proper-lockfile";
 import type { DshWebProgress } from "../src/ipc";
 import { applyPojiaDsh, POJIA_REVISION, verifyPojiaDsh } from "./pojia-dsh";
 
-export const DSH_VERSION = "0.2.1-alpha.1";
+export const DSH_VERSION = "0.2.2-rc.5";
 const NODE_VERSION = "24.22.1";
 const NODE_HASHES: Record<string, string> = {
   "darwin-arm64": "89c682593d76cd44233fa53b1563264e7de9cbb189cad169135c5b4fadfbc0a7",

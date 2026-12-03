@@ -1557,6 +1557,10 @@ app.whenReady().then(async () => {
   });
   ipcMain.handle(desktopIpc.getTradingPreferences, () => readTradingPreferences(tradingHome));
   ipcMain.handle(desktopIpc.setTradingPreferences, (_event, input) => saveTradingPreferences(tradingHome, input));
+  ipcMain.handle(desktopIpc.getDshRecoverySettings, () => dshHarnessService.getRecoverySettings());
+  ipcMain.handle(desktopIpc.setDshRecoverySettings, (_event, input: unknown) => dshHarnessService.setRecoverySettings(input));
+  ipcMain.handle(desktopIpc.setDshRecoveryMode, (_event, mode: unknown) => dshHarnessService.setRecoveryMode(mode));
+  ipcMain.handle(desktopIpc.setDshRecoveryBundleEnabled, (_event, name: string, enabled: boolean) => dshHarnessService.setRecoveryBundleEnabled(name, enabled));
   ipcMain.handle(desktopIpc.getDshWebStatus, (_event, mode?: DshWebMode) =>
     resolveDshService(mode).getStatus(),
   );

@@ -170,6 +170,10 @@ export const desktopIpc = {
   setSkipAutoTitle: "pi-gui:set-skip-auto-title",
   getOpenDesignStatus: "pi-gui:get-open-design-status",
   installOpenDesign: "pi-gui:install-open-design",
+  getDshRecoverySettings: "pi-gui:get-dsh-recovery-settings",
+  setDshRecoverySettings: "pi-gui:set-dsh-recovery-settings",
+  setDshRecoveryMode: "pi-gui:set-dsh-recovery-mode",
+  setDshRecoveryBundleEnabled: "pi-gui:set-dsh-recovery-bundle-enabled",
   getDshWebStatus: "pi-gui:get-dsh-web-status",
   getTradingPreferences: "pi-gui:get-trading-preferences",
   setTradingPreferences: "pi-gui:set-trading-preferences",
@@ -323,7 +327,24 @@ export interface TradingPreferences {
   readonly examplePrepared: boolean;
 }
 
+export const DSH_STARTUP_TIMEOUTS = [30, 90, 180] as const;
+export type DshStartupTimeout = (typeof DSH_STARTUP_TIMEOUTS)[number];
+
+export interface DshRecoverySettings {
+  readonly automaticSafeMode: boolean;
+  readonly startupTimeoutSeconds: DshStartupTimeout;
+}
+
+export type DshRecoveryMode = "normal" | "safe";
+
+export interface DshRecoveryStatus {
+  readonly mode: DshRecoveryMode;
+  readonly normalFailure?: string;
+  readonly bundles: readonly { readonly name: string; readonly enabled: boolean; readonly suspected: boolean }[];
+}
+
 export interface DshWebProgress {
+  readonly recovery?: DshRecoveryStatus;
   readonly phase?: "runtime" | "dependencies" | "pojia" | "service";
   readonly progress?: number;
   readonly logs?: readonly string[];
@@ -561,6 +582,10 @@ export interface PiDesktopApi {
   readonly supportsDshTrading?: boolean;
   getTradingPreferences?(): Promise<TradingPreferences>;
   setTradingPreferences?(input: Partial<TradingPreferences>): Promise<TradingPreferences>;
+  getDshRecoverySettings(): Promise<DshRecoverySettings | null>;
+  setDshRecoverySettings(input: DshRecoverySettings): Promise<DshRecoverySettings>;
+  setDshRecoveryMode(mode: DshRecoveryMode): Promise<DshWebStatus>;
+  setDshRecoveryBundleEnabled(name: string, enabled: boolean): Promise<DshWebStatus>;
   getDshWebStatus(mode?: DshWebMode): Promise<DshWebStatus>;
   getDsBotInstalled(): Promise<boolean>;
   getDshOurFreeModelStatus(): Promise<DshOurFreeModelStatus>;

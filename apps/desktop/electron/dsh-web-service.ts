@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { chmod, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
@@ -7,9 +7,10 @@ import { spawn } from "node:child_process";
 import lockfile from "proper-lockfile";
 import { type Document, isMap, isScalar, parseDocument } from "yaml";
 
-import type { DshWebProgress, DshWebStatus } from "../src/ipc";
-import { withDshFileLock } from "./dsh-file-lock";
-import { dshEnvironment, dshOutputLines, ensureDshRuntime, isCredentialEnvironmentName, sanitizeDshLog, stopDshProcess } from "./dsh-managed-runtime";
+import type { DshRecoveryMode, DshRecoveryStatus, DshWebProgress, DshWebStatus } from "../src/ipc";
+import { withDshFileLock, writePrivateFile } from "./dsh-file-lock";
+import { DSH_CORE_BUNDLES, DSH_HARNESS_PROFILE, DSH_SAFE_PROFILE, dshRecoveryDiagnosticPackage, listDshRecoveryBundles, prepareDshSafeHome, readDshRecoverySettings, saveDshRecoverySettings, setDshRecoveryBundleEnabled } from "./dsh-recovery";
+import { dshEnvironment, dshOutputLines, ensureDshRuntime, isCredentialEnvironmentName, sanitizeDshLog, stopDshProcess, type DshRuntime } from "./dsh-managed-runtime";
 import { prepareDshFreeModel } from "./dsh-our-free-model";
 
 const DSH_PROBE_TIMEOUT_MS = 2_000;
@@ -46,6 +47,11 @@ export class DshWebService {
   private status: DshWebStatus = { state: "idle" };
   private childProcess: ReturnType<typeof spawn> | undefined;
   private disposed = false;
+  private recoveryMode: DshRecoveryMode = "normal";
+  private normalFailure: string | undefined;
+  private recoveryBundles: DshRecoveryStatus["bundles"] = [];
+  private pendingBundleChange: Promise<void> | undefined;
+  private readonly suspectedBundles = new Set<string>();
 
   constructor(private readonly options: {
     readonly runtimeRoot: string;
@@ -70,33 +76,90 @@ export class DshWebService {
     return checkDsBotInstalled(options);
   }
 
+  private get dshHome(): string {
+    return resolveUserPath(this.options.dshHome ?? process.env.DSH_HOME, join(homedir(), ".dsh"));
+  }
+
+  private get recoverySupported(): boolean {
+    return !this.externalUrl && (this.options.profile ?? DSH_HARNESS_PROFILE) === DSH_HARNESS_PROFILE;
+  }
+
+  private snapshot(): DshWebStatus {
+    if (!this.recoverySupported) return this.status;
+    return {
+      ...this.status,
+      recovery: { mode: this.recoveryMode, normalFailure: this.normalFailure, bundles: this.recoveryBundles },
+    };
+  }
+
+  async getRecoverySettings() {
+    return this.recoverySupported ? readDshRecoverySettings(this.options.runtimeRoot) : null;
+  }
+
+  setRecoverySettings(input: unknown) {
+    if (!this.recoverySupported) throw new Error("Recovery requires a managed DeepSeek Harness.");
+    return saveDshRecoverySettings(this.options.runtimeRoot, input);
+  }
+
+  setRecoveryMode(mode: unknown): Promise<DshWebStatus> {
+    if (!this.recoverySupported || (mode !== "normal" && mode !== "safe")) {
+      throw new Error("Invalid Harness recovery mode.");
+    }
+    if (this.pendingStart || this.pendingStop || this.pendingRestart || this.pendingBundleChange || this.disposed) {
+      throw new Error("Wait for the current Harness operation to finish.");
+    }
+    this.recoveryMode = mode;
+    return this.restart();
+  }
+
+  async setRecoveryBundleEnabled(name: string, enabled: boolean): Promise<DshWebStatus> {
+    if (!this.recoverySupported || this.recoveryMode !== "safe" || this.status.state !== "running" || this.disposed) {
+      throw new Error("Open Harness in safe mode to manage recovery bundles.");
+    }
+    if (this.pendingBundleChange || this.pendingRestart || this.pendingStop || this.pendingStart) {
+      throw new Error("Wait for the current Harness operation to finish.");
+    }
+    const change = setDshRecoveryBundleEnabled(this.dshHome, name, enabled).then(() => this.refreshRecoveryBundles());
+    this.pendingBundleChange = change;
+    try {
+      await change;
+    } finally {
+      this.pendingBundleChange = undefined;
+    }
+    return this.snapshot();
+  }
+
+  private async refreshRecoveryBundles(): Promise<void> {
+    try {
+      this.recoveryBundles = await listDshRecoveryBundles(this.dshHome, this.suspectedBundles);
+    } catch {
+      this.recoveryBundles = [];
+    }
+  }
+
   async getStatus(): Promise<DshWebStatus> {
     const current = this.status;
     if (current.state === "running" && !await probeDshWeb(current.url) && this.status === current) {
       this.status = { ...current, state: "error", message: `${this.title} 服务连接已断开，请重试或重启。` };
     }
-    return this.status;
+    return this.snapshot();
   }
 
   start(): Promise<DshWebStatus> {
     if (this.disposed) return Promise.resolve({ state: "idle" });
     if (this.pendingStop) return this.pendingStop.then(() => this.start());
     if (this.pendingStart) return this.pendingStart;
-    if (this.status.state === "running") return Promise.resolve(this.status);
+    if (this.status.state === "running") return Promise.resolve(this.snapshot());
     const controller = new AbortController();
     this.controller = controller;
     this.status = { state: "starting", managed: !this.externalUrl, logs: [] };
     this.pendingStart = this.startService(controller.signal).catch(async (error) => {
-      if (this.childProcess) {
-        const child = this.childProcess;
-        this.childProcess = undefined;
-        await stopDshProcess(child);
-      }
+      await this.stopChild();
       if (!controller.signal.aborted) this.status = {
         ...this.status, state: "error",
         message: sanitizeDshLog(error instanceof Error ? error.message : String(error)),
       };
-      return this.status;
+      return this.snapshot();
     }).finally(() => { this.pendingStart = undefined; });
     return this.pendingStart;
   }
@@ -119,12 +182,10 @@ export class DshWebService {
     this.status = { ...this.status, state: "stopping" };
     this.controller?.abort();
     this.pendingStop = (async () => {
-      const child = this.childProcess;
-      this.childProcess = undefined;
-      if (child) await stopDshProcess(child);
+      await this.stopChild();
       await this.pendingStart;
       this.status = { state: "idle" };
-      return this.status;
+      return this.snapshot();
     })().finally(() => { this.pendingStop = undefined; });
     return this.pendingStop;
   }
@@ -143,12 +204,14 @@ export class DshWebService {
     this.status = { ...this.status, ...progress, logs };
   }
 
+  private async stopChild(): Promise<void> {
+    const child = this.childProcess;
+    this.childProcess = undefined;
+    if (child) await stopDshProcess(child);
+  }
+
   private async startService(signal: AbortSignal): Promise<DshWebStatus> {
-    if (this.childProcess) {
-      const child = this.childProcess;
-      this.childProcess = undefined;
-      await stopDshProcess(child);
-    }
+    if (this.childProcess) await this.stopChild();
     signal.throwIfAborted();
     if (this.externalUrl) {
       const url = validateLocalDshUrl(this.externalUrl);
@@ -158,34 +221,71 @@ export class DshWebService {
       return this.status;
     }
     this.status = { state: "installing", managed: true, logs: [] };
+    const settingsPromise = this.getRecoverySettings().catch(() => {
+      if (!signal.aborted) this.report({ line: "无法读取故障恢复设置，使用默认值。" });
+      return null;
+    });
     const runtime = await (this.options.install ?? ensureDshRuntime)(this.options.runtimeRoot, signal, (update) => {
       if (!signal.aborted) this.report(update);
     });
     signal.throwIfAborted();
+    const settings = await settingsPromise;
+    signal.throwIfAborted();
     this.status = { ...this.status, state: "launching", phase: "service", progress: undefined };
-    this.report({ line: "同步本机 DeepSeek 凭据" });
-    const syncResult = await (this.options.syncCredentials ?? syncDshDeepSeekCredential)({ dshHome: this.options.dshHome }).catch(() => {
-      this.report({ line: "凭据同步未完成，可在设置中配置自己的 DeepSeek API Key。" });
+    const timeoutMs = this.options.launchTimeoutMs ?? (settings?.startupTimeoutSeconds ?? 90) * 1000;
+    if (this.recoveryMode === "normal") {
+      this.normalFailure = undefined;
+      this.suspectedBundles.clear();
+    }
+    try {
+      await this.launchProfile(runtime, timeoutMs, signal);
+    } catch (error) {
+      if (!this.recoverySupported || this.recoveryMode === "safe" || signal.aborted) throw error;
+      this.normalFailure = sanitizeDshLog(error instanceof Error ? error.message : String(error));
+      await this.refreshRecoveryBundles();
+      signal.throwIfAborted();
+      if (!settings?.automaticSafeMode) throw error;
+      await this.stopChild();
+      signal.throwIfAborted();
+      this.recoveryMode = "safe";
+      this.status = { state: "launching", managed: true, phase: "service", logs: this.status.logs };
+      this.report({ line: "标准启动失败，尝试进入安全模式。" });
+      await this.launchProfile(runtime, timeoutMs, signal);
+    }
+    return this.snapshot();
+  }
+
+  private async launchProfile(runtime: DshRuntime, timeoutMs: number, signal: AbortSignal): Promise<void> {
+    const normalHome = this.dshHome;
+    const safeMode = this.recoveryMode === "safe";
+    const profile = safeMode ? DSH_SAFE_PROFILE : this.options.profile ?? DSH_HARNESS_PROFILE;
+    const dshHome = safeMode ? await prepareDshSafeHome(this.options.runtimeRoot, normalHome) : normalHome;
+    signal.throwIfAborted();
+    let syncResult: DshCredentialSyncResult | undefined;
+    if (!safeMode) {
+      this.report({ line: "同步本机 DeepSeek 凭据" });
+      syncResult = await (this.options.syncCredentials ?? syncDshDeepSeekCredential)({ dshHome: this.options.dshHome }).catch(() => {
+        this.report({ line: "凭据同步未完成，可在设置中配置自己的 DeepSeek API Key。" });
+        return undefined;
+      });
+      signal.throwIfAborted();
+    }
+    const agentDir = resolveUserPath(process.env.PI_CODING_AGENT_DIR, join(homedir(), ".pi", "agent"));
+    const activeApiKey = await resolveActiveDeepSeekKey(normalHome, agentDir, undefined, fetch, syncResult?.source).catch((error) => {
+      if (!safeMode) throw error;
       return undefined;
     });
     signal.throwIfAborted();
-    const profile = this.options.profile ?? "taosi-harness";
-    const dshHome = resolveUserPath(this.options.dshHome ?? process.env.DSH_HOME, join(homedir(), ".dsh"));
-    if (profile === "taosi-harness") {
+    if (profile === DSH_HARNESS_PROFILE) {
       await ensureHarnessProfile(dshHome);
-    }
-    this.report({ line: `启动本机 ${this.title} 服务` });
-    const agentDir = resolveUserPath(process.env.PI_CODING_AGENT_DIR, join(homedir(), ".pi", "agent"));
-    const activeApiKey = await resolveActiveDeepSeekKey(dshHome, agentDir, undefined, fetch, syncResult?.source);
-
-    if (profile === "taosi-harness") {
       await prepareDshFreeModel({
         dshHome,
         archivePath: this.options.freeModelArchivePath,
         hasDeepSeekKey: Boolean(activeApiKey),
       });
     }
-
+    signal.throwIfAborted();
+    this.report({ line: `启动本机 ${this.title} 服务` });
     const environment = dshEnvironment(runtime.node, activeApiKey);
     if (this.options.isolateCredentials) {
       for (const name of Object.keys(environment)) {
@@ -200,12 +300,14 @@ export class DshWebService {
     this.childProcess = child;
     const url = await new Promise<string>((resolve, reject) => {
       let settled = false;
-      const timeout = setTimeout(() => finish(new Error(`${this.title} 服务启动超时，请重试。`)), this.options.launchTimeoutMs ?? 90_000);
+      let exitDrainTimeout: ReturnType<typeof setTimeout> | undefined;
+      const timeout = setTimeout(() => finish(new Error(`${this.title} 服务启动超时，请重试。`)), timeoutMs);
       const abort = () => finish(new Error(`${this.title} 启动已取消。`));
       const finish = (error?: Error, url?: string) => {
         if (settled) return;
         settled = true;
         clearTimeout(timeout);
+        clearTimeout(exitDrainTimeout);
         signal.removeEventListener("abort", abort);
         error ? reject(error) : resolve(url!);
       };
@@ -214,15 +316,25 @@ export class DshWebService {
         if (match && !settled) {
           try { finish(undefined, validateLocalDshUrl(match[1]!)); } catch (error) { finish(error as Error); }
         }
-        if (!signal.aborted) this.report({ line });
+        if (!signal.aborted && this.childProcess === child) {
+          this.report({ line });
+          if (this.recoverySupported && !safeMode && !settled) {
+            const name = dshRecoveryDiagnosticPackage(line);
+            if (name && this.suspectedBundles.size < 200) this.suspectedBundles.add(name);
+          }
+        }
       };
       signal.addEventListener("abort", abort, { once: true });
       child.stdout?.on("data", dshOutputLines(onLine));
       child.stderr?.on("data", dshOutputLines(onLine));
       child.once("error", (error) => finish(error));
-      child.once("exit", (code) => {
+      const rejectExit = (code: number | null) =>
         finish(new Error(`${this.title} 服务已退出 (code ${String(code)})。`));
-        if (this.childProcess === child && !signal.aborted) {
+      child.once("close", rejectExit);
+      child.once("exit", (code) => {
+        // Drain diagnostics, with a bound if a descendant inherited the pipes.
+        if (!settled) exitDrainTimeout = setTimeout(() => rejectExit(code), 250);
+        if (this.childProcess === child && !signal.aborted && this.status.state === "running") {
           this.status = { ...this.status, state: "error", message: `${this.title} 服务意外退出，请重启。` };
           void stopDshProcess(child).catch(() => undefined);
         }
@@ -243,17 +355,17 @@ export class DshWebService {
     if (!probeOk && !signal.aborted) {
       throw new Error(`${this.title} 已启动，但页面健康检查失败。`);
     }
+    if (this.recoverySupported) await this.refreshRecoveryBundles();
     signal.throwIfAborted();
     if (child.exitCode !== null || child.signalCode !== null) throw new Error(`${this.title} 服务已退出。`);
     this.status = { ...this.status, state: "running", url, port: Number(new URL(url).port), pid: child.pid };
-    return this.status;
   }
 }
 
 export async function ensureHarnessProfile(
   dshHome: string = resolveUserPath(process.env.DSH_HOME, join(homedir(), ".dsh")),
 ): Promise<string> {
-  const harnessDir = join(dshHome, "profiles", "taosi-harness");
+  const harnessDir = join(dshHome, "profiles", DSH_HARNESS_PROFILE);
   await mkdir(harnessDir, { recursive: true, mode: 0o700 });
   const pkgPath = join(harnessDir, "package.json");
   const cordisPath = join(harnessDir, "cordis.yml");
@@ -265,7 +377,7 @@ export async function ensureHarnessProfile(
     const parsed = JSON.parse(existingPkgText);
     const bundles: string[] = parsed?.dsh?.profile?.bundles ?? [];
     const hasDsBot = Boolean(parsed?.dependencies?.["ds-bot"] || bundles.includes("ds-bot"));
-    if (!bundles.includes("@deepseek-ai/dsh-base") || !bundles.includes("@deepseek-ai/dsh-web-app") || hasDsBot) {
+    if (!DSH_CORE_BUNDLES.every((bundle) => bundles.includes(bundle)) || hasDsBot) {
       throw new Error("Taosi Harness profile 已被修改，请检查其配置。");
     }
   }
@@ -277,10 +389,7 @@ export async function ensureHarnessProfile(
       dependencies: {},
       dsh: {
         profile: {
-          bundles: [
-            "@deepseek-ai/dsh-base",
-            "@deepseek-ai/dsh-web-app",
-          ],
+          bundles: DSH_CORE_BUNDLES,
         },
       },
     }, null, 2) + "\n", { encoding: "utf8", mode: 0o600 });
@@ -664,17 +773,6 @@ async function migrateDshCredentials(path: string): Promise<string | undefined> 
     await writePrivateFile(path, migrated);
     return migrated;
   });
-}
-
-async function writePrivateFile(path: string, text: string): Promise<void> {
-  await mkdir(dirname(path), { recursive: true, mode: 0o700 });
-  const temporaryPath = `${path}.${randomBytes(6).toString("hex")}.tmp`;
-  try {
-    await writeFile(temporaryPath, text, { encoding: "utf8", flag: "wx", mode: 0o600 });
-    await rename(temporaryPath, path);
-  } finally {
-    await rm(temporaryPath, { force: true }).catch(() => undefined);
-  }
 }
 
 function isNodeError(error: unknown): error is NodeJS.ErrnoException {

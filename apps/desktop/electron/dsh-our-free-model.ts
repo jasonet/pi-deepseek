@@ -1,12 +1,12 @@
-import { createHash, randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
 import { copyFile, mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { parseDocument } from "yaml";
 
-import { withDshFileLock } from "./dsh-file-lock";
+import { withDshFileLock, writePrivateFile } from "./dsh-file-lock";
 
 const execFileAsync = promisify(execFile);
 const PROFILE = "taosi-harness";
@@ -69,17 +69,6 @@ async function readPreference(profile: string): Promise<Preference> {
     throw new Error("Taosi 免费模型配置格式无效，请检查 taosi-free-model.json。");
   }
   return value as unknown as Preference;
-}
-
-async function writePrivateFile(path: string, text: string): Promise<void> {
-  const temporary = join(dirname(path), `.${randomUUID()}.tmp`);
-  await writeFile(temporary, text, { encoding: "utf8", mode: 0o600 });
-  try {
-    await rename(temporary, path);
-  } catch (error) {
-    await rm(temporary, { force: true });
-    throw error;
-  }
 }
 
 async function assertNotUserInstalled(profile: string): Promise<void> {
@@ -227,6 +216,16 @@ async function applyProfileConfig(
   hasDeepSeekKey: boolean,
 ): Promise<void> {
   const packagePath = join(profile, "package.json");
+  await withDshFileLock(packagePath, () => writeProfileConfig(profile, packagePath, enabled, mode, hasDeepSeekKey));
+}
+
+async function writeProfileConfig(
+  profile: string,
+  packagePath: string,
+  enabled: boolean,
+  mode: DshFreeModelMode,
+  hasDeepSeekKey: boolean,
+): Promise<void> {
   const patchPath = join(profile, "cordis.patch.yml");
   const packageText = await readOptional(packagePath);
   if (!packageText) throw new Error("Taosi Harness profile 尚未初始化。");

@@ -6527,3 +6527,16 @@ mark.thread-find-active {
   background: rgba(52, 211, 153, 0.12);
 }
 
+
+.dsh-web__recovery {
+  flex-shrink: 0;
+  max-height: min(230px, 30vh);
+  overflow: auto;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.dsh-web__recovery summary { cursor: pointer; }
+.dsh-web__recovery p { margin: 8px 0; }
+.dsh-web__recovery label { display: flex; align-items: center; gap: 8px; padding: 3px 0; }

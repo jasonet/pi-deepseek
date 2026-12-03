@@ -290,6 +290,13 @@ contextBridge.exposeInMainWorld("piApp", {
   supportsDshTrading: true,
   getTradingPreferences: () => ipcRenderer.invoke(desktopIpc.getTradingPreferences),
   setTradingPreferences: (input: Partial<import("../src/ipc").TradingPreferences>) => ipcRenderer.invoke(desktopIpc.setTradingPreferences, input),
+  getDshRecoverySettings: () => ipcRenderer.invoke(desktopIpc.getDshRecoverySettings) as ReturnType<import("../src/ipc").PiDesktopApi["getDshRecoverySettings"]>,
+  setDshRecoverySettings: (input: import("../src/ipc").DshRecoverySettings) =>
+    ipcRenderer.invoke(desktopIpc.setDshRecoverySettings, input) as Promise<import("../src/ipc").DshRecoverySettings>,
+  setDshRecoveryMode: (mode: import("../src/ipc").DshRecoveryMode) =>
+    ipcRenderer.invoke(desktopIpc.setDshRecoveryMode, mode) as Promise<DshWebStatus>,
+  setDshRecoveryBundleEnabled: (name: string, enabled: boolean) =>
+    ipcRenderer.invoke(desktopIpc.setDshRecoveryBundleEnabled, name, enabled) as Promise<DshWebStatus>,
   getDshWebStatus: (mode?: DshWebMode) =>
     ipcRenderer.invoke(desktopIpc.getDshWebStatus, mode) as Promise<DshWebStatus>,
   getDsBotInstalled: () =>

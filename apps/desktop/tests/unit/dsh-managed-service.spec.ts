@@ -3,7 +3,8 @@ import { dirname, join } from "node:path";
 import { expect, test } from "@playwright/test";
 import lockfile from "proper-lockfile";
 import { parse } from "yaml";
-import { DshWebService } from "../../electron/dsh-web-service";
+import { DshWebService, ensureHarnessProfile } from "../../electron/dsh-web-service";
+import { DSH_CORE_BUNDLES, setDshRecoveryBundleEnabled } from "../../electron/dsh-recovery";
 import { dshOutputLines, ensureDshRuntime, sanitizeDshLog } from "../../electron/dsh-managed-runtime";
 import { applyPojiaDsh, POJIA_PERSONA, verifyPojiaDsh } from "../../electron/pojia-dsh";
 import { makeUserDataDir } from "../helpers/electron-app";
@@ -162,4 +163,40 @@ test("a second service waits for the runtime install lock and can cancel", async
   } finally {
     await release();
   }
+});
+
+
+test("disabling and restoring several DSH bundles preserves the patch-layer order", async () => {
+  const home = await makeUserDataDir("dsh-bundle-recovery-");
+  const manifestPath = join(await ensureHarnessProfile(home), "package.json");
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
+  const original = [...DSH_CORE_BUNDLES, "fixture-one", "fixture-two", "fixture-three"];
+  manifest.dsh.profile.bundles = [...original];
+  await writeFile(manifestPath, JSON.stringify(manifest));
+  await setDshRecoveryBundleEnabled(home, "fixture-one", false);
+  await setDshRecoveryBundleEnabled(home, "fixture-two", false);
+  await setDshRecoveryBundleEnabled(home, "fixture-one", true);
+  await setDshRecoveryBundleEnabled(home, "fixture-two", true);
+  const restored = JSON.parse(await readFile(manifestPath, "utf8"));
+  expect(restored.dsh.profile.bundles).toEqual(original);
+});
+
+test("an automatic recovery attempt stops if safe mode also fails", async () => {
+  const root = await makeUserDataDir("dsh-safe-mode-failure-");
+  const cli = join(root, "dsh.cjs");
+  const launches = join(root, "launches.txt");
+  await writeFile(cli, `require("node:fs").appendFileSync(${JSON.stringify(launches)}, process.argv[2] + String.fromCharCode(10)); process.exit(1);`);
+  const service = new DshWebService({
+    runtimeRoot: root, dshHome: join(root, "dsh"), externalUrl: "",
+    syncCredentials: async () => ({ status: "unchanged" }),
+    install: async () => ({ node: process.execPath, cli }),
+  });
+  try {
+    await service.setRecoverySettings({ automaticSafeMode: true, startupTimeoutSeconds: 30 });
+    const result = await service.start();
+    expect(result.state).toBe("error");
+    expect(result.recovery?.mode).toBe("safe");
+    expect(result.recovery?.normalFailure).toContain("code 1");
+    expect((await readFile(launches, "utf8")).trim().split("\n")).toEqual(["taosi-harness", "taosi-safe-mode"]);
+  } finally { await service.stop(); }
 });

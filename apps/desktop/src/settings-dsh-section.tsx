@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { DshOurFreeModelStatus, DshWebStatus } from "./ipc";
 import { useT } from "./i18n";
+import { SettingsDshRecovery } from "./settings-dsh-recovery";
 import { SettingsGroup, SettingsInfoRow, SettingsRow } from "./settings-utils";
 
 export function SettingsDshSection() {
@@ -116,6 +117,7 @@ export function SettingsDshSection() {
           </button>
         </SettingsRow>
       </SettingsGroup>
+      {api ? <SettingsDshRecovery api={api} /> : null}
       {error ? <p className="settings-help" role="alert">{error}</p> : null}
     </div>
   );

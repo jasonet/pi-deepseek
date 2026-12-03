@@ -1,4 +1,5 @@
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { randomBytes } from "node:crypto";
+import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 
 const LOCK_TIMEOUT_MS = 2_000;
@@ -20,7 +21,7 @@ export async function withDshFileLock<T>(filePath: string, operation: () => Prom
       if (!isNodeError(error) || error.code !== "EEXIST") throw error;
     }
     if (Date.now() >= deadline) {
-      throw new Error(`Timed out waiting for the DSH credentials writer lock at ${lockPath}.`);
+      throw new Error(`Timed out waiting for the DSH writer lock at ${lockPath}.`);
     }
     await new Promise((resolveDelay) => setTimeout(resolveDelay, delay));
     delay = Math.min(delay * 2, LOCK_RETRY_MAX_MS);
@@ -34,4 +35,15 @@ export async function withDshFileLock<T>(filePath: string, operation: () => Prom
 
 function isNodeError(error: unknown): error is NodeJS.ErrnoException {
   return error instanceof Error && "code" in error;
+}
+
+export async function writePrivateFile(path: string, text: string): Promise<void> {
+  await mkdir(dirname(path), { recursive: true, mode: 0o700 });
+  const temporaryPath = `${path}.${randomBytes(6).toString("hex")}.tmp`;
+  try {
+    await writeFile(temporaryPath, text, { encoding: "utf8", flag: "wx", mode: 0o600 });
+    await rename(temporaryPath, path);
+  } finally {
+    await rm(temporaryPath, { force: true }).catch(() => undefined);
+  }
 }

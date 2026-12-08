@@ -391,11 +391,7 @@ export default function App() {
     ? (getSelectedSession(snapshot) ?? selectedWorkspace?.sessions.find((session) => !session.archivedAt) ?? selectedWorkspace?.sessions[0])
     : undefined;
 
-  // Dual-pane (side-by-side sessions). The secondary pane shows the *other* most
-  // recent session in the SAME project/workspace as the primary, and appears
-  // automatically whenever the selected project has a second session. Both panes
-  // therefore share one working directory: reads are always safe, but concurrent
-  // writes to the same files can race — surfaced via the hint when both run.
+  // This split is only for a pair of sessions sharing a workspace.
   const [secondarySessionId, setSecondarySessionId] = useState<string | undefined>(undefined);
   const [secondaryWorkspaceId, setSecondaryWorkspaceId] = useState<string | undefined>(undefined);
   // Global toggle (⌘D) to hide/show the auto-paired second column.
@@ -409,20 +405,31 @@ export default function App() {
   const secondarySession = secondarySessionId && secondaryWorkspace
     ? secondaryWorkspace.sessions.find((s) => s.id === secondarySessionId && !s.archivedAt)
     : undefined;
-  // A valid dual-pane requires dual pane enabled, active non-archived primary and secondary sessions.
-  const isInDualPane = Boolean(
-    dualPaneEnabled &&
-    selectedSession &&
-    !selectedSession.archivedAt &&
-    secondarySession &&
-    !secondarySession.archivedAt &&
-    secondarySession.id !== selectedSession.id
-  );
+  const projectId = selectedWorkspace?.rootWorkspaceId ?? selectedWorkspace?.id;
+  const activeProjectSessions = snapshot?.workspaces
+    .filter((workspace) => workspace.id === projectId || workspace.rootWorkspaceId === projectId)
+    .flatMap((workspace) => workspace.sessions)
+    .filter((session) => !session.archivedAt && (snapshot.fxAvailable || session.backendId !== "fx"));
+  const partner = dualPaneEnabled && selectedWorkspace && activeProjectSessions?.length === 2
+    ? computeDualPanePartner(selectedSession, selectedWorkspace.sessions, { fxAvailable: snapshot?.fxAvailable })
+    : undefined;
+  const isInDualPane = Boolean(partner && secondarySession?.id === partner.id && secondaryWorkspaceId === selectedWorkspace?.id);
   const previousDualPaneLayoutRef = useRef(isInDualPane);
   const selectedSessionKey = selectedWorkspace && selectedSession ? `${selectedWorkspace.id}:${selectedSession.id}` : "";
   const secondarySessionKey = secondaryWorkspace && secondarySession ? `${secondaryWorkspace.id}:${secondarySession.id}` : "";
 
-  const [secondaryDraft, setSecondaryDraft] = useState("");
+  const [secondaryDrafts, setSecondaryDrafts] = useState<Record<string, string>>({});
+  const secondaryDraft = secondaryDrafts[secondarySessionKey] ?? "";
+  const setSecondaryDraft: Dispatch<SetStateAction<string>> = (update) => {
+    if (!secondarySessionKey) return;
+    setSecondaryDrafts((current) => {
+      const draft = typeof update === "function" ? update(current[secondarySessionKey] ?? "") : update;
+      if (draft) return { ...current, [secondarySessionKey]: draft };
+      const next = { ...current };
+      delete next[secondarySessionKey];
+      return next;
+    });
+  };
   const [paneModelSelections, setPaneModelSelections] = useState<
     Record<
       string, { readonly provider?: string; readonly modelId?: string; readonly thinkingLevel?: string;
@@ -444,31 +451,17 @@ export default function App() {
     setActivePaneIndex(0);
   }, []);
 
-  // In dual-pane mode, maintain rotation between the 2 latest active (non-archived) sessions.
-  // Never allow archived sessions into dual-pane mode; when an archived session is selected,
-  // clear secondary and view strictly in single-pane mode.
   useEffect(() => {
-    if (!dualPaneEnabled || !selectedWorkspace || !selectedSession || Boolean(selectedSession.archivedAt)) {
+    if (!partner || !selectedWorkspace) {
       if (secondarySessionId) clearSecondary();
       return;
     }
-
-    const partner = computeDualPanePartner(
-      selectedSession,
-      selectedWorkspace.sessions,
-      { fxAvailable: snapshot?.fxAvailable },
-    );
-
-    if (!partner) {
-      if (secondarySessionId) clearSecondary();
-      return;
-    }
-
     if (secondarySessionId !== partner.id || secondaryWorkspaceId !== selectedWorkspace.id) {
       setSecondaryWorkspaceId(selectedWorkspace.id);
       setSecondarySessionId(partner.id);
+      setActivePaneIndex(0);
     }
-  }, [dualPaneEnabled, selectedWorkspace, selectedSession, secondarySessionId, secondaryWorkspaceId, snapshot?.fxAvailable, clearSecondary]);
+  }, [partner, selectedWorkspace, secondarySessionId, secondaryWorkspaceId, clearSecondary]);
 
   // Every selected pair starts in its canonical order: Pi left and fx right.
   // Switching the controls only changes visual placement, never session state.
@@ -1366,7 +1359,15 @@ export default function App() {
     if (hydratedComposerSessionKeyRef.current !== selectedSessionKey) {
       hydratedComposerSessionKeyRef.current = selectedSessionKey;
       handledComposerSyncNonceRef.current = snapshot.composerDraftSyncNonce;
-      setComposerDraft(snapshot.composerDraft);
+      const savedSecondaryDraft = secondaryDrafts[selectedSessionKey];
+      setComposerDraft(savedSecondaryDraft ?? snapshot.composerDraft);
+      if (savedSecondaryDraft !== undefined) {
+        setSecondaryDrafts((current) => {
+          const next = { ...current };
+          delete next[selectedSessionKey];
+          return next;
+        });
+      }
       return;
     }
 
@@ -1385,6 +1386,7 @@ export default function App() {
     snapshot?.composerDraft,
     snapshot?.composerDraftSyncNonce,
     snapshot?.composerDraftSyncSource,
+    secondaryDrafts,
   ]);
 
   useEffect(() => {
@@ -2266,9 +2268,6 @@ export default function App() {
       ...current,
       [key]: { ...current[key], provider, modelId },
     }));
-    if (api && secondaryDraft) {
-      void api.updateComposerDraft(secondaryDraft);
-    }
     void updateSnapshot(api, setSnapshot, () =>
       api.setSessionModel(secondaryWorkspaceId, secondarySession.id, provider, modelId),
     );
@@ -2283,9 +2282,6 @@ export default function App() {
       ...current,
       [key]: { ...current[key], thinkingLevel: level },
     }));
-    if (api && secondaryDraft) {
-      void api.updateComposerDraft(secondaryDraft);
-    }
     void updateSnapshot(api, setSnapshot, () =>
       api.setSessionThinkingLevel(
         secondaryWorkspaceId,

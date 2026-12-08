@@ -153,6 +153,22 @@
   gap: 8px;
 }
 
+.sidebar__new-project {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 26px;
+  height: auto;
+  padding: 3px 6px;
+  white-space: nowrap;
+  font-size: 11px;
+}
+
+.sidebar__new-project svg {
+  width: 14px;
+  height: 14px;
+}
+
 .icon-button,
 .sidebar__settings {
   border: 1px solid transparent;

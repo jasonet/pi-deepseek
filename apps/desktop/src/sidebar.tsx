@@ -226,14 +226,14 @@ export function Sidebar(props: SidebarProps) {
           <span>{t("sidebar.threads")}</span>
           <div className="section__tools">
             <button
-              aria-label="Open folder"
-              className="icon-button"
+              className="button button--ghost sidebar__new-project"
               type="button"
               onClick={() => {
                 void updateSnapshot(api, setSnapshot, () => api.pickWorkspace());
               }}
             >
               <FolderIcon />
+              <span>{t("sidebar.newProject")}</span>
             </button>
           </div>
         </div>
@@ -427,6 +427,10 @@ function WorkspaceGroupContent(
           </button>
           {wsMenu.workspaceMenuId === rootWorkspace.id ? (
             <div className="workspace-menu">
+              <button className="workspace-menu__item" type="button"
+                onClick={(event) => wsMenu.runWorkspaceMenuAction(event, () => wsMenu.createSession(rootWorkspace.id))}>
+                {t("sidebar.newSession")}
+              </button>
               <button
                 className="workspace-menu__item"
                 type="button"

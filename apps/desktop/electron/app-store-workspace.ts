@@ -261,6 +261,7 @@ export async function createSession(store: AppStoreInternals, input: CreateSessi
     const createOptions = await store.buildCreateSessionOptions(input.workspaceId);
     const snapshot = await store.driver.createSession(ws, {
       ...createOptions,
+      backendId: "pi",
       title: input.title?.trim() || NEW_THREAD_PLACEHOLDER_TITLE,
     });
     const key = sessionKey(snapshot.ref);

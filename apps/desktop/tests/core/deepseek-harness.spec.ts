@@ -36,7 +36,7 @@ test("opens a running DeepSeek Harness web UI as a sidebar tab", async () => {
     await expect(window.frameLocator('[data-testid="dsh-web-frame"]').getByText("Harness integration ready")).toBeVisible();
     await expect.poll(async () => (await getDesktopState(window)).activeView).toBe("deepseek-harness");
 
-    await window.getByRole("button", { name: "Threads", exact: true }).click();
+    await window.getByRole("button", { name: "Projects / Sessions", exact: true }).click();
     await expect.poll(async () => (await getDesktopState(window)).activeView).toBe("threads");
   } finally {
     await harness.close();

@@ -45,7 +45,7 @@ Use this skill when the user wants a short demo workflow.
     await window.setViewportSize({ width: 1440, height: 900 });
 
     await window.getByRole("button", { name: "Try", exact: true }).click();
-    await expect(window.getByRole("button", { name: "Threads", exact: true })).toBeVisible();
+    await expect(window.getByRole("button", { name: "Projects / Sessions", exact: true })).toBeVisible();
     await expect(window.getByTestId("composer")).toHaveValue("/skill:demo-skill ");
 
     await window.getByRole("button", { name: "Settings", exact: true }).click();

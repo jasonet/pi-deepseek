@@ -35,6 +35,7 @@ export interface WorkspaceMenuState {
   readonly toggleArchived: (workspaceId: string, open: boolean) => void;
   readonly toggleWorkspaceCollapsed: (workspaceId: string) => void;
   readonly expandWorkspace: (workspaceId: string) => void;
+  readonly createSession: (workspaceId: string) => void;
   readonly createWorktree: (workspaceId: string, fromSessionWorkspaceId?: string, fromSessionId?: string) => void;
   readonly removeWorktree: (workspaceId: string, worktree: WorktreeRecord) => void;
   readonly selectWorkspace: (workspaceId: string) => void;
@@ -55,6 +56,7 @@ export function useWorkspaceMenu(params: UseWorkspaceMenuParams): WorkspaceMenuS
   );
   const [environmentMenuOpen, setEnvironmentMenuOpen] = useState(false);
 
+  const creatingSession = useRef(false);
   const workspaceMenuWrapRef = useRef<HTMLSpanElement | null>(null);
   const workspaceRenamePanelRef = useRef<HTMLFormElement | null>(null);
   const workspaceRenameInputRef = useRef<HTMLInputElement | null>(null);
@@ -182,6 +184,14 @@ export function useWorkspaceMenu(params: UseWorkspaceMenuParams): WorkspaceMenuS
     }
   };
 
+  const createSession = (workspaceId: string) => {
+    if (!api || creatingSession.current) return;
+    creatingSession.current = true;
+    expandWorkspace(workspaceId);
+    void updateSnapshot(api, setSnapshot, () => api.createSession({ workspaceId }))
+      .finally(() => { creatingSession.current = false; });
+  };
+
   const createWorktree = (workspaceId: string, fromSessionWorkspaceId?: string, fromSessionId?: string) => {
     setWorkspaceMenuId(null);
     setEnvironmentMenuOpen(false);
@@ -244,6 +254,7 @@ export function useWorkspaceMenu(params: UseWorkspaceMenuParams): WorkspaceMenuS
     toggleArchived,
     toggleWorkspaceCollapsed,
     expandWorkspace,
+    createSession,
     createWorktree,
     removeWorktree,
     selectWorkspace,

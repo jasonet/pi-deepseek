@@ -58,3 +58,40 @@ test("supports workspace rename and remove from the sidebar menu", async () => {
     await harness.close();
   }
 });
+
+
+test("project menu creates Pi sessions and limits the project split to two active sessions", async () => {
+  const workspacePath = await makeWorkspace("project-sessions-menu");
+  const harness = await launchDesktop(await makeUserDataDir(), {
+    initialWorkspaces: [workspacePath], testMode: "background",
+  });
+  try {
+    const window = await harness.firstWindow();
+    const workspace = await waitForWorkspaceByPath(window, workspacePath);
+    await expect(window.getByRole("button", { name: "Projects / Sessions", exact: true })).toBeVisible();
+    await expect(window.getByRole("button", { name: "New project", exact: true })).toBeVisible();
+
+    const menuButton = window.getByRole("button", { name: `Workspace actions for ${basename(workspacePath)}` });
+    const create = async (count: number) => {
+      await menuButton.click();
+      await window.locator(".workspace-menu").getByRole("button", { name: "New session", exact: true }).click();
+      await expect.poll(async () => (await getDesktopState(window)).workspaces.find((entry) => entry.id === workspace.id)
+        ?.sessions.map((entry) => entry.backendId)).toEqual(Array(count).fill("pi"));
+      return (await getDesktopState(window)).selectedSessionId;
+    };
+    const firstSessionId = await create(1);
+    await expect(window.getByTestId("composer")).toBeVisible();
+    await expect(window.locator(".dual-pane")).toHaveCount(0);
+    await create(2);
+    await expect(window.locator(".dual-pane__col")).toHaveCount(2);
+    await window.locator(".dual-pane__col").nth(1).getByTestId("composer").fill("Draft for the first session");
+    const thirdSessionId = await create(3);
+    expect(thirdSessionId).not.toBe(firstSessionId);
+    await expect(window.locator(".dual-pane")).toHaveCount(0);
+    await expect(window.getByTestId("composer")).toHaveValue("");
+    await window.locator(`[data-session-id="${firstSessionId}"] .session-row__select`).click();
+    await expect.poll(async () => (await getDesktopState(window)).selectedSessionId).toBe(firstSessionId);
+    await expect(window.locator(".dual-pane")).toHaveCount(0);
+    await expect(window.getByTestId("composer")).toHaveValue("Draft for the first session");
+  } finally { await harness.close(); }
+});

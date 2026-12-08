@@ -24,7 +24,9 @@ const LocaleContext = createContext<LocaleContextValue>({
 const translations: Record<Locale, Record<string, string>> = {
   en: {
     // Sidebar
-    "sidebar.threads": "Threads",
+    "sidebar.threads": "Projects / Sessions",
+    "sidebar.newProject": "New project",
+    "sidebar.newSession": "New session",
     "sidebar.deepseekHarness": "DeepSeek Harness",
     "sidebar.deepseekBot": "DeepSeek Bot",
     "sidebar.newThread": "New Thread",
@@ -544,7 +546,9 @@ const translations: Record<Locale, Record<string, string>> = {
 
   "zh-CN": {
     // Sidebar
-    "sidebar.threads": "会话",
+    "sidebar.threads": "项目/会话",
+    "sidebar.newProject": "新项目",
+    "sidebar.newSession": "新会话",
     "sidebar.deepseekHarness": "DeepSeek Harness",
     "sidebar.deepseekBot": "DeepSeek Bot",
     "sidebar.newThread": "新建会话",
@@ -1077,7 +1081,9 @@ const translations: Record<Locale, Record<string, string>> = {
     "extensions.origin": "來源",
     "extensions.baseDir": "基礎目錄",
     // Sidebar
-    "sidebar.threads": "會話",
+    "sidebar.threads": "專案／會話",
+    "sidebar.newProject": "新專案",
+    "sidebar.newSession": "新會話",
     "sidebar.deepseekHarness": "DeepSeek Harness",
     "sidebar.deepseekBot": "DeepSeek Bot",
     "sidebar.newThread": "新增會話",
@@ -1494,7 +1500,9 @@ const translations: Record<Locale, Record<string, string>> = {
 
   ja: {
     // Sidebar
-    "sidebar.threads": "スレッド",
+    "sidebar.threads": "プロジェクト / スレッド",
+    "sidebar.newProject": "新規プロジェクト",
+    "sidebar.newSession": "新規セッション",
     "sidebar.deepseekHarness": "DeepSeek Harness",
     "sidebar.deepseekBot": "DeepSeek Bot",
     "sidebar.newThread": "新規スレッド",

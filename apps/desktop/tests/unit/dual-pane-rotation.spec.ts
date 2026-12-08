@@ -23,22 +23,23 @@ test.describe("computeDualPanePartner", () => {
     archivedAt: "2026-09-18T13:05:00Z",
   };
 
-  test("rotates between the 2 newest active sessions when newest is selected", () => {
-    const sessions = [sessionC, sessionA, sessionB];
+  test("pairs the primary with the other active session", () => {
+    const sessions = [sessionA, sessionB];
     const partner = computeDualPanePartner(sessionA, sessions);
     expect(partner?.id).toBe(sessionB.id);
   });
 
-  test("rotates between the 2 newest active sessions when 2nd newest is selected", () => {
-    const sessions = [sessionC, sessionA, sessionB];
+  test("pairs the second session with the first", () => {
+    const sessions = [sessionA, sessionB];
     const partner = computeDualPanePartner(sessionB, sessions);
     expect(partner?.id).toBe(sessionA.id);
   });
 
-  test("pairs an older active session with the newest active session", () => {
+  test("returns to one pane for three active sessions", () => {
     const sessions = [sessionC, sessionA, sessionB];
     const partner = computeDualPanePartner(sessionC, sessions);
-    expect(partner?.id).toBe(sessionA.id);
+    expect(partner).toBeUndefined();
+    expect(computeDualPanePartner(sessionA, sessions)).toBeUndefined();
   });
 
   test("strictly returns undefined when the selected session is archived (single-pane only)", () => {
@@ -56,7 +57,7 @@ test.describe("computeDualPanePartner", () => {
 
   test("ignores archived sessions when picking the 2 newest active sessions", () => {
     // Even if archivedSession has the latest timestamp, active sessions are A and B
-    const sessions = [archivedSession, sessionA, sessionB, sessionC];
+    const sessions = [archivedSession, sessionA, sessionB];
     const partnerA = computeDualPanePartner(sessionA, sessions);
     expect(partnerA?.id).toBe(sessionB.id);
 
@@ -70,7 +71,7 @@ test.describe("computeDualPanePartner", () => {
     expect(computeDualPanePartner(undefined, [sessionA, sessionB])).toBeUndefined();
   });
 
-  test("respects explicit companion session pairing when available", () => {
+  test("pairs Pi and fx when exactly two sessions are active", () => {
     const piSession: DualPaneCandidateSession = {
       id: "pi-1",
       backendId: "pi",
@@ -82,13 +83,7 @@ test.describe("computeDualPanePartner", () => {
       companionSessionId: "pi-1",
       updatedAt: "2026-09-18T10:00:00Z",
     };
-    const regularSession: DualPaneCandidateSession = {
-      id: "pi-regular",
-      backendId: "pi",
-      updatedAt: "2026-09-18T11:00:00Z",
-    };
-
-    const partner = computeDualPanePartner(piSession, [piSession, regularSession, fxCompanion], {
+    const partner = computeDualPanePartner(piSession, [piSession, fxCompanion], {
       fxAvailable: true,
     });
     expect(partner?.id).toBe(fxCompanion.id);

@@ -31,7 +31,7 @@ import {
   type DesktopUpdateStatus,
   type PiDesktopCommand,
 } from "./ipc";
-import { deriveModelOnboardingState } from "./model-onboarding";
+import { deriveModelOnboardingState, resolveChatModel } from "./model-onboarding";
 import { NewThreadView } from "./new-thread-view";
 import { buildThreadGroups, getVisibleThreadNavigationEntries } from "./thread-groups";
 import { computeDualPanePartner } from "./dual-pane-rotation";
@@ -192,6 +192,14 @@ function formatRunningLabel(startedAt: string | undefined): string {
   const minutes = Math.floor(seconds / 60);
   const remaining = seconds % 60;
   return remaining === 0 ? `Working for ${minutes}m` : `Working for ${minutes}m ${remaining}s`;
+}
+
+function latestErrorActivity(transcript: readonly import("./timeline-types").TranscriptMessage[]) {
+  for (let index = transcript.length - 1; index >= 0; index--) {
+    const entry = transcript[index];
+    if (entry?.kind === "activity" && entry.tone === "error") return entry;
+    if (entry?.kind === "message" && entry.role === "user") break;
+  }
 }
 
 export default function App() {
@@ -667,76 +675,33 @@ export default function App() {
   const newThreadWorkspace =
     rootWorkspaceOptions.find((entry) => entry.id === newThreadRootWorkspaceId) ?? rootWorkspaceOptions[0];
   const newThreadRuntime = snapshot ? getEffectiveModelRuntime(snapshot, newThreadWorkspace) : undefined;
-  const newThreadPiModelOptions = useMemo(() => buildModelOptions(newThreadRuntime), [newThreadRuntime]);
-  const localNewThreadModel = useMemo(() => {
-    const customModels = newThreadPiModelOptions.filter((model) => model.providerId.startsWith("custom-"));
-    if (customModels.length === 0) return undefined;
-    const gemini38 = customModels.find(
-      (m) =>
-        m.modelId.toLowerCase().includes("gemini-3.8") ||
-        m.modelId.toLowerCase().includes("gemini 3.8") ||
-        m.label.toLowerCase().includes("gemini-3.8") ||
-        m.label.toLowerCase().includes("gemini 3.8"),
-    );
-    if (gemini38) return gemini38;
-    const anyGemini = customModels.find(
-      (m) => m.modelId.toLowerCase().includes("gemini") || m.label.toLowerCase().includes("gemini"),
-    );
-    return anyGemini ?? customModels[0];
-  }, [newThreadPiModelOptions]);
-  const newThreadDefaultEnabled = newThreadPiModelOptions.some(
-    (m) => m.providerId === newThreadRuntime?.settings.defaultProvider && m.modelId === newThreadRuntime?.settings.defaultModelId,
-  );
-  const selectedDefaultEnabled = buildModelOptions(selectedModelRuntime).some(
-    (m) => m.providerId === selectedModelRuntime?.settings.defaultProvider && m.modelId === selectedModelRuntime?.settings.defaultModelId,
-  );
-  const secondaryDefaultEnabled = buildModelOptions(secondaryModelRuntime).some(
-    (m) => m.providerId === secondaryModelRuntime?.settings.defaultProvider && m.modelId === secondaryModelRuntime?.settings.defaultModelId,
-  );
   const selectedPaneModelSelection = selectedSessionKey ? paneModelSelections[selectedSessionKey] : undefined;
   const secondaryPaneModelSelection = secondarySessionKey ? paneModelSelections[secondarySessionKey] : undefined;
-  const resolvedSessionProvider =
-    selectedPaneModelSelection?.provider ??
-    selectedSession?.config?.provider ??
-    (selectedDefaultEnabled ? selectedModelRuntime?.settings.defaultProvider : undefined);
-  const resolvedSessionModelId =
-    selectedPaneModelSelection?.modelId ??
-    selectedSession?.config?.modelId ??
-    (selectedDefaultEnabled ? selectedModelRuntime?.settings.defaultModelId : undefined);
+  const { provider: resolvedSessionProvider, modelId: resolvedSessionModelId } = resolveChatModel(selectedModelRuntime, {
+    provider: selectedPaneModelSelection?.provider ?? selectedSession?.config?.provider,
+    modelId: selectedPaneModelSelection?.modelId ?? selectedSession?.config?.modelId,
+  });
+  const { provider: resolvedSecondaryProvider, modelId: resolvedSecondaryModelId } = resolveChatModel(secondaryModelRuntime, {
+    provider: secondaryPaneModelSelection?.provider ?? secondarySession?.config?.provider,
+    modelId: secondaryPaneModelSelection?.modelId ?? secondarySession?.config?.modelId,
+  });
   const resolvedSessionThinkingLevel =
-    selectedPaneModelSelection?.thinkingLevel ??
-    selectedSession?.config?.thinkingLevel ?? selectedModelRuntime?.settings.defaultThinkingLevel;
-  const resolvedSecondaryProvider =
-    secondaryPaneModelSelection?.provider ??
-    secondarySession?.config?.provider ??
-    (secondaryDefaultEnabled ? secondaryModelRuntime?.settings.defaultProvider : undefined);
-  const resolvedSecondaryModelId =
-    secondaryPaneModelSelection?.modelId ??
-    secondarySession?.config?.modelId ??
-    (secondaryDefaultEnabled ? secondaryModelRuntime?.settings.defaultModelId : undefined);
+    selectedPaneModelSelection?.thinkingLevel ?? selectedSession?.config?.thinkingLevel ?? selectedModelRuntime?.settings.defaultThinkingLevel;
   const resolvedSecondaryThinkingLevel =
-    secondaryPaneModelSelection?.thinkingLevel ??
-    secondarySession?.config?.thinkingLevel ?? secondaryModelRuntime?.settings.defaultThinkingLevel;
+    secondaryPaneModelSelection?.thinkingLevel ?? secondarySession?.config?.thinkingLevel ?? secondaryModelRuntime?.settings.defaultThinkingLevel;
   const activeFxSessionProvider = newThreadFxStatus?.activeProvider
     ? toFxRuntimeProvider(newThreadFxStatus.activeProvider)
     : undefined;
+  const newThreadPiModel = resolveChatModel(newThreadRuntime, { provider: newThreadProvider, modelId: newThreadModelId });
   const resolvedNewThreadProvider = newThreadBackend === "fx"
     ? newThreadFxProvider ?? activeFxSessionProvider ?? snapshot?.fxDefaultModel?.provider
-    : newThreadProvider ?? localNewThreadModel?.providerId ?? (newThreadDefaultEnabled ? newThreadRuntime?.settings.defaultProvider : undefined);
+    : newThreadPiModel.provider;
   const resolvedNewThreadModelId = newThreadBackend === "fx"
     ? newThreadFxModelId ?? newThreadFxStatus?.model ?? snapshot?.fxDefaultModel?.modelId
-    : newThreadModelId ?? localNewThreadModel?.modelId ?? (newThreadDefaultEnabled ? newThreadRuntime?.settings.defaultModelId : undefined);
-  const isGeminiCustomModel = Boolean(
-    localNewThreadModel &&
-      (localNewThreadModel.modelId.toLowerCase().includes("gemini") ||
-        localNewThreadModel.label.toLowerCase().includes("gemini")),
-  );
+    : newThreadPiModel.modelId;
   const resolvedNewThreadThinkingLevel = newThreadBackend === "fx"
     ? undefined
-    : newThreadThinkingLevel ??
-      (isGeminiCustomModel && !newThreadRuntime?.settings.defaultThinkingLevel
-        ? "xhigh"
-        : newThreadRuntime?.settings.defaultThinkingLevel ?? (isGeminiCustomModel ? "xhigh" : undefined));
+    : newThreadThinkingLevel ?? newThreadRuntime?.settings.defaultThinkingLevel;
   const selectedSessionModelOnboarding = deriveModelOnboardingState(selectedModelRuntime, {
     provider: resolvedSessionProvider,
     modelId: resolvedSessionModelId,
@@ -3314,6 +3279,8 @@ export default function App() {
                           }}
                   runningLabel={runningLabel}
                   selectedSession={selectedSession}
+                  workspaceId={selectedWorkspace?.id}
+                  failedActivity={latestErrorActivity(activeTranscript)}
                   lastError={snapshot?.lastError}
                   hideErrorBanner={activeTranscript.some((item) => item.kind === "activity" && item.tone === "error" && item.label === snapshot?.lastError)}
                   selectedSlashCommand={slashMenu.activeSlashOptionCommand ?? slashMenu.selectedSlashCommand}
@@ -3391,6 +3358,8 @@ export default function App() {
                 <ComposerPanel
                   key={secondarySession?.id || "secondary"}
                   selectedSession={secondarySession!}
+                  workspaceId={secondaryWorkspaceId}
+                  failedActivity={latestErrorActivity(secondaryTranscriptMessages)}
                   composerDraft={secondaryDraft}
                   setComposerDraft={setSecondaryDraft}
                   composerRef={secondaryComposerRef}
@@ -3572,6 +3541,8 @@ export default function App() {
                     }}
               runningLabel={runningLabel}
               selectedSession={selectedSession}
+              workspaceId={selectedWorkspace?.id}
+              failedActivity={latestErrorActivity(activeTranscript)}
               lastError={snapshot.lastError}
               hideErrorBanner={activeTranscript.some((item) => item.kind === "activity" && item.tone === "error" && item.label === snapshot.lastError)}
               selectedSlashCommand={slashMenu.activeSlashOptionCommand ?? slashMenu.selectedSlashCommand}

@@ -11,12 +11,15 @@ import type {
 import { useT } from "./i18n";
 import { ComposerSurface } from "./composer-surface";
 import { ModelOnboardingNoticeBanner } from "./model-onboarding-notice";
-import type { ModelOnboardingState, ModelOnboardingSettingsSection } from "./model-onboarding";
+import { createModelRefreshNotice, type ModelOnboardingState, type ModelOnboardingSettingsSection } from "./model-onboarding";
+import type { TimelineActivity } from "./timeline-types";
 import { ModelSelector } from "./model-selector";
 import type { ExtensionDockModel } from "./extension-session-ui";
 
 interface ComposerPanelProps {
   readonly selectedSession: SessionRecord;
+  readonly workspaceId?: string;
+  readonly failedActivity?: TimelineActivity;
   readonly lastError?: string;
   readonly hideErrorBanner?: boolean;
   readonly runtime?: RuntimeSnapshot;
@@ -70,6 +73,8 @@ interface ComposerPanelProps {
 
 export function ComposerPanel({
   selectedSession,
+  workspaceId,
+  failedActivity,
   lastError,
   hideErrorBanner = false,
   runtime,
@@ -126,18 +131,25 @@ export function ComposerPanel({
   const activeAttachments = canAttach ? attachments : [];
   const hasComposerInput = composerDraft.trim().length > 0 || activeAttachments.length > 0;
   const primaryActionIsStop = selectedSession.status === "running" && (isFx || !hasComposerInput);
-  const showErrorBanner = Boolean(lastError) && !hideErrorBanner && selectedSession.status !== "failed";
+  const failedModel = failedActivity?.unavailableModel;
+  const modelNotice = failedModel && selectedSession.status === "failed" &&
+    failedModel.provider === provider && failedModel.modelId === modelId
+    ? createModelRefreshNotice(failedModel.provider, failedModel.modelId)
+    : modelOnboarding.notice;
+  const hasModelRecovery = Boolean(modelNotice?.refreshProviderId);
+  const showErrorBanner = Boolean(lastError) && !hasModelRecovery && !hideErrorBanner && selectedSession.status !== "failed";
 
   return (
     <footer className="composer">
       <div className="conversation conversation--composer">
+        {isFx ? null : (
+          <ModelOnboardingNoticeBanner key={failedActivity?.id} notice={modelNotice}
+            workspaceId={workspaceId} onOpenSettings={onOpenModelSettings} />
+        )}
         <ComposerSurface
           lastError={showErrorBanner ? lastError : undefined}
           activeSlashCommand={activeSlashCommand}
           activeSlashCommandMeta={activeSlashCommandMeta}
-          topNotice={isFx ? undefined : (
-            <ModelOnboardingNoticeBanner notice={modelOnboarding.notice} onOpenSettings={onOpenModelSettings} />
-          )}
           composerDraft={composerDraft}
           setComposerDraft={setComposerDraft}
           composerRef={composerRef}
@@ -176,7 +188,7 @@ export function ComposerPanel({
           footer={(
             <div className="composer__footer">
               <div className="composer__footer-row">
-                {lastError ? (
+                {lastError && !hasModelRecovery ? (
                   <button
                     className="button button--secondary composer__retry-button"
                     onClick={onRetryLast}

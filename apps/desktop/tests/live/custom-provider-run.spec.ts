@@ -104,6 +104,80 @@ test("custom provider shows request progress and streams the final answer", asyn
   }
 });
 
+test("CLIProxyAPI model failure lets users refresh the same provider and send with a discovered fallback", async () => {
+  const provider = "cliproxyapi";
+  const replacement = "deepseek-v4-flash-test";
+  const calls: string[] = [];
+  const modelsAuthorization: (string | undefined)[] = [];
+  const requests: string[] = [];
+  const server = createServer(async (request, response) => {
+    calls.push(`${request.method} ${request.url}`);
+    if (request.method === "GET" && request.url === "/v1/models") {
+      modelsAuthorization.push(request.headers.authorization);
+      response.setHeader("content-type", "application/json");
+      response.end(JSON.stringify({ data: [{ id: replacement }] }));
+      return;
+    }
+    if (request.method !== "POST" || request.url !== "/v1/chat/completions") {
+      response.writeHead(404).end();
+      return;
+    }
+    let body = "";
+    for await (const chunk of request) body += chunk;
+    const { model } = JSON.parse(body) as { model: string };
+    requests.push(model);
+    if (model === modelId) {
+      response.writeHead(404, { "content-type": "application/json" });
+      response.end(JSON.stringify({ error: { code: "model_not_found", message: `The model ${model} does not exist` } }));
+    } else {
+      writeCompletion(response, "REFRESHED_MODEL_OK", 20);
+    }
+  });
+  const port = await listen(server);
+  const { agentDir, userDataDir, workspacePath } = await prepareCustomProvider(port, { provider });
+  await writeFile(join(agentDir, "auth.json"), "{}\n");
+  const modelsPath = join(agentDir, "models.json");
+  const originalProvider = JSON.parse(await readFile(modelsPath, "utf8")).providers[provider];
+  const harness = await launchDesktop(userDataDir, {
+    agentDir, initialWorkspaces: [workspacePath], scrubProviderEnv: true, testMode: "background",
+  });
+  try {
+    const window = await harness.firstWindow();
+    await createNamedThread(window, "CLIProxyAPI model recovery");
+    const composer = window.getByTestId("composer");
+    await composer.fill("A message for the retired model");
+    await composer.press("Enter");
+    const notice = window.getByTestId("model-onboarding-notice");
+    await expect(notice).toContainText("Model unavailable");
+    await expect(window.getByTestId("composer-error-banner")).toHaveCount(0);
+    await composer.fill("Preserve this draft");
+    await notice.getByRole("button", { name: "Refresh model list" }).click();
+    const editor = window.getByTestId("custom-provider-dialog");
+    await expect(editor.getByText(replacement, { exact: true })).toBeVisible();
+    expect(calls).toEqual(["POST /v1/chat/completions", "GET /v1/models"]);
+    expect(modelsAuthorization).toEqual(["Bearer test-custom-key"]);
+    await editor.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(editor).toHaveCount(0);
+    await expect(notice).toHaveCount(0);
+    await expect(composer).toHaveValue("Preserve this draft");
+    await expect(window.locator(".composer__hint .model-selector__badge").first()).toContainText(replacement);
+    await expect.poll(async () => (await getDesktopState(window)).workspaces[0]?.sessions[0]?.status).not.toBe("running");
+    await window.getByTestId("send").click();
+    await expect.poll(() => requests).toEqual([modelId, replacement]);
+    await expect(window.getByTestId("transcript")).toContainText("REFRESHED_MODEL_OK");
+    expect(requests).toEqual([modelId, replacement]);
+    const saved = JSON.parse(await readFile(modelsPath, "utf8")).providers[provider];
+    const { models: _oldModels, ...oldConnection } = originalProvider;
+    const { models: _newModels, ...newConnection } = saved;
+    expect(newConnection).toEqual(oldConnection);
+    const savedAuth = JSON.parse(await readFile(join(agentDir, "auth.json"), "utf8"));
+    expect(Object.hasOwn(savedAuth, provider)).toBe(false);
+  } finally {
+    await harness.close();
+    await close(server);
+  }
+});
+
 test("custom provider timeout fails once instead of staying in Working", async () => {
   test.setTimeout(30_000);
   let requestCount = 0;

@@ -1,3 +1,4 @@
+import { isUnavailableCustomModel } from "../src/custom-model-failure";
 import { sessionKey } from "@pi-gui/pi-sdk-driver";
 import type { SessionDriverEvent, SessionQueuedMessage, SessionRef } from "@pi-gui/session-driver";
 import type { TranscriptMessage } from "../src/desktop-state";
@@ -114,6 +115,7 @@ export function applyTimelineEvent(
   transcriptCache: Map<string, TranscriptMessage[]>,
   event: SessionDriverEvent,
   state: TimelineRuntimeState,
+  model?: { readonly provider?: string; readonly modelId?: string },
 ): void {
   if (event.type === "assistantDelta") {
     return;
@@ -223,6 +225,9 @@ export function applyTimelineEvent(
           tone: "error",
           metadata: metrics ? workedForLabel(metrics.startedAt, event.timestamp) : undefined,
           detail: event.error.code,
+          unavailableModel: model?.provider && model.modelId && isUnavailableCustomModel(model.provider, event.error.message)
+            ? { provider: model.provider, modelId: model.modelId }
+            : undefined,
         }),
       );
       break;

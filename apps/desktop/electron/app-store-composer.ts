@@ -10,6 +10,8 @@ import {
   parseComposerCommand,
   resolveRuntimeSlashCommand,
 } from "../src/composer-commands";
+import { resolveChatModel } from "../src/model-onboarding";
+import { getEffectiveModelRuntime } from "../src/model-settings";
 import { appendQueuedUserMessage, appendUserMessage, clearActiveAssistantMessage } from "./app-store-timeline";
 import { unarchiveSession } from "./app-store-workspace";
 import {
@@ -368,6 +370,20 @@ export async function submitComposer(
       });
     }
 
+    const workspace = store.state.workspaces.find((entry) => entry.id === sessionRef.workspaceId);
+    const record = workspace?.sessions.find((entry) => entry.id === sessionRef.sessionId);
+    if (!isRunning && record?.backendId === "pi" && !runtimeSlashCommand) {
+      const current = store.sessionState.sessionConfigBySession.get(key) ?? record.config;
+      const model = resolveChatModel(getEffectiveModelRuntime(store.state, workspace), {
+        provider: current?.provider,
+        modelId: current?.modelId,
+      });
+      if (model.provider && model.modelId &&
+        (model.provider !== current?.provider || model.modelId !== current?.modelId)) {
+        await store.driver.setSessionModel(sessionRef, { provider: model.provider, modelId: model.modelId });
+        syncSessionConfig(store, key, { provider: model.provider, modelId: model.modelId });
+      }
+    }
     await sendMessageToSession(store, sessionRef, text, attachments);
     const runtimeCommandOutcome = resolvedRuntimeSlashCommand
       ? store.finishRuntimeCommandExecution(sessionRef)

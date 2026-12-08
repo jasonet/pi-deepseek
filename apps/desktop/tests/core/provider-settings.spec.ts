@@ -35,8 +35,8 @@ test("settings lets the user save an API key for a built-in provider", async () 
     const window = await harness.firstWindow();
     await window.keyboard.press(desktopShortcut(","));
     await expect(window.getByTestId("settings-surface")).toBeVisible();
-    await window.getByRole("button", { name: "Providers", exact: true }).click();
-    await expect(window.locator(".view-header__title")).toHaveText("Providers");
+    await window.getByRole("button", { name: "Model Providers", exact: true }).click();
+    await expect(window.locator(".view-header__title")).toHaveText("Model Providers");
 
     const allProviders = window.locator(".settings-section", {
       has: window.locator(".settings-section__title", { hasText: "All providers" }),
@@ -61,7 +61,7 @@ test("settings lets the user save an API key for a built-in provider", async () 
     await expect(connectedProviders).toContainText("API key");
     await expect(connectedProviders.getByRole("button", { name: "Manage" })).toBeVisible();
 
-    await window.getByRole("button", { name: "Models", exact: true }).click();
+    await window.getByRole("button", { name: "Default Model", exact: true }).click();
     const enabledModels = window.locator(".settings-section", {
       has: window.locator(".settings-section__title", { hasText: "Enabled models" }),
     });
@@ -93,8 +93,8 @@ test("settings can configure a provider before a workspace or session exists", a
     await expect(window.getByTestId("empty-state")).toBeVisible();
     await window.keyboard.press(desktopShortcut(","));
     await expect(window.getByTestId("settings-surface")).toBeVisible();
-    await window.getByRole("button", { name: "Providers", exact: true }).click();
-    await expect(window.locator(".view-header__title")).toHaveText("Providers");
+    await window.getByRole("button", { name: "Model Providers", exact: true }).click();
+    await expect(window.locator(".view-header__title")).toHaveText("Model Providers");
 
     const allProviders = window.locator(".settings-section", {
       has: window.locator(".settings-section__title", { hasText: "All providers" }),
@@ -205,7 +205,7 @@ test("settings discovers and saves an OpenAI-compatible custom provider", async 
   try {
     const window = await harness.firstWindow();
     await window.keyboard.press(desktopShortcut(","));
-    await window.getByRole("button", { name: "Providers", exact: true }).click();
+    await window.getByRole("button", { name: "Model Providers", exact: true }).click();
     await window.getByRole("button", { name: "Add provider", exact: true }).click();
 
     const dialog = window.getByTestId("custom-provider-dialog");
@@ -250,10 +250,10 @@ test("settings discovers and saves an OpenAI-compatible custom provider", async 
     const authConfig = JSON.parse(await readFile(join(agentDir, "auth.json"), "utf8"));
     expect(authConfig["custom-lab-llama-cpp"]).toEqual({ type: "api_key", key: "pi-deepseek-local" });
 
-    await window.getByRole("button", { name: "Models", exact: true }).click();
+    await window.getByRole("button", { name: "Default Model", exact: true }).click();
     await expect(window.getByText(`custom-lab-llama-cpp/${modelId}`, { exact: true })).toBeVisible();
 
-    await window.getByRole("button", { name: "Providers", exact: true }).click();
+    await window.getByRole("button", { name: "Model Providers", exact: true }).click();
     await providerRow.getByRole("button", { name: "Edit", exact: true }).click();
     await dialog.getByRole("button", { name: "Test connection" }).click();
     await expect(dialog).toContainText("Connected. Found 2 models and verified streaming.");
@@ -315,8 +315,8 @@ test("settings shows environment-configured providers as managed externally", as
     const window = await harness.firstWindow();
     await window.keyboard.press(desktopShortcut(","));
     await expect(window.getByTestId("settings-surface")).toBeVisible();
-    await window.getByRole("button", { name: "Providers", exact: true }).click();
-    await expect(window.locator(".view-header__title")).toHaveText("Providers");
+    await window.getByRole("button", { name: "Model Providers", exact: true }).click();
+    await expect(window.locator(".view-header__title")).toHaveText("Model Providers");
 
     const connectedProviders = window.locator(".settings-section", {
       has: window.locator(".settings-section__title", { hasText: /^Connected$/ }),
@@ -376,8 +376,8 @@ test("settings keeps models.json provider overrides in the external-config state
     const window = await harness.firstWindow();
     await window.keyboard.press(desktopShortcut(","));
     await expect(window.getByTestId("settings-surface")).toBeVisible();
-    await window.getByRole("button", { name: "Providers", exact: true }).click();
-    await expect(window.locator(".view-header__title")).toHaveText("Providers");
+    await window.getByRole("button", { name: "Model Providers", exact: true }).click();
+    await expect(window.locator(".view-header__title")).toHaveText("Model Providers");
 
     const connectedProviders = window.locator(".settings-section", {
       has: window.locator(".settings-section__title", { hasText: /^Connected$/ }),
@@ -426,8 +426,8 @@ test("opening the first workspace from the empty state hydrates provider and mod
     await expect(settingsSurface).toBeVisible();
     await expect(settingsSurface.getByRole("button", { name: "Refresh", exact: true })).toHaveCount(0);
 
-    await window.getByRole("button", { name: "Providers", exact: true }).click();
-    await expect(window.locator(".view-header__title")).toHaveText("Providers");
+    await window.getByRole("button", { name: "Model Providers", exact: true }).click();
+    await expect(window.locator(".view-header__title")).toHaveText("Model Providers");
 
     const connectedProviders = window.locator(".settings-section", {
       has: window.locator(".settings-section__title", { hasText: /^Connected$/ }),
@@ -435,8 +435,8 @@ test("opening the first workspace from the empty state hydrates provider and mod
     await expect(connectedProviders).toContainText("OpenAI");
     await expect(connectedProviders).toContainText("API key");
 
-    await window.getByRole("button", { name: "Models", exact: true }).click();
-    await expect(window.locator(".view-header__title")).toHaveText("Models");
+    await window.getByRole("button", { name: "Default Model", exact: true }).click();
+    await expect(window.locator(".view-header__title")).toHaveText("Default Model");
 
     const enabledModels = window.locator(".settings-section", {
       has: window.locator(".settings-section__title", { hasText: "Enabled models" }),

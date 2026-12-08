@@ -1,3 +1,4 @@
+import { resolveChatModel } from "../src/model-onboarding";
 import type { BrowserWindow } from "electron";
 import { rendererTranscript } from "./renderer-transcript";
 import { randomUUID } from "node:crypto";
@@ -950,8 +951,8 @@ export class DesktopAppStore implements AppStoreInternals {
     return this.driver.runtimeSupervisor.listCustomModelProviders();
   }
 
-  getCustomModelProviderApiKey(providerId: string): Promise<string | undefined> {
-    return this.driver.runtimeSupervisor.getCustomModelProviderApiKey(providerId);
+  getCustomModelProviderHeaders(providerId: string, baseUrl: string): Promise<Readonly<Record<string, string>>> {
+    return this.driver.runtimeSupervisor.getCustomModelProviderHeaders(providerId, baseUrl);
   }
 
   async saveCustomModelProvider(
@@ -1170,12 +1171,11 @@ export class DesktopAppStore implements AppStoreInternals {
         await this.reloadSessionsForWorkspace(workspaceId);
       }
       await this.refreshSessionCommandsForWorkspace(workspaceId);
-      // When sessions weren't reloaded, the session catalog is unchanged.
-      // Reuse the cached snapshot to avoid O(N) SessionRecord rebuilds for
-      // lightweight runtime changes (model selection, thinking level, etc.).
+      // A refreshed provider can follow a failed run. Read current session
+      // statuses instead of restoring the cached catalog from mid-run.
       return this.refreshState({
         clearLastError: true,
-        skipSessionListRefresh: !options?.reloadSessions,
+        skipSessionListRefresh: !options?.reloadSessions && !options?.refreshAllWorkspaceRuntimes,
       });
     });
   }
@@ -1930,7 +1930,7 @@ export class DesktopAppStore implements AppStoreInternals {
       runningSinceBySession: this.sessionState.runningSinceBySession,
       activeAssistantMessageBySession: this.sessionState.activeAssistantMessageBySession,
       activeWorkingActivityBySession: this.sessionState.activeWorkingActivityBySession,
-    });
+    }, event.type === "runFailed" ? this.sessionState.sessionConfigBySession.get(key) ?? knownSession?.config : undefined);
     this.state = applySessionEventState(
       this.state,
       event,
@@ -2008,18 +2008,18 @@ export class DesktopAppStore implements AppStoreInternals {
   }
 
   async buildCreateSessionOptions(workspaceId: string): Promise<CreateSessionOptions | undefined> {
-    if (this.state.modelSettingsScopeMode !== "per-repo") {
-      return undefined;
-    }
-    const effectiveSettings = await this.loadEffectiveModelSettingsForWorkspace(workspaceId);
-    if (!effectiveSettings) {
-      return undefined;
-    }
+    const workspaceRef = this.workspaceRefFromState(workspaceId);
+    if (!workspaceRef) return undefined;
+    const runtime = this.runtimeByWorkspace.get(workspaceId)
+      ?? await this.driver.runtimeSupervisor.getRuntimeSnapshot(workspaceRef);
+    const settings = this.state.modelSettingsScopeMode === "per-repo"
+      ? await this.loadEffectiveModelSettingsForWorkspace(workspaceId)
+      : this.state.globalModelSettings;
+    const effectiveRuntime = settings ? applyModelSettingsSnapshot(runtime, settings) : runtime;
+    const model = resolveChatModel(effectiveRuntime, { provider: undefined, modelId: undefined });
     return {
-      ...(effectiveSettings.defaultProvider && effectiveSettings.defaultModelId
-        ? { initialModel: { provider: effectiveSettings.defaultProvider, modelId: effectiveSettings.defaultModelId } }
-        : {}),
-      ...(effectiveSettings.defaultThinkingLevel ? { initialThinkingLevel: effectiveSettings.defaultThinkingLevel } : {}),
+      ...(model.provider && model.modelId ? { initialModel: { provider: model.provider, modelId: model.modelId } } : {}),
+      ...(settings?.defaultThinkingLevel ? { initialThinkingLevel: settings.defaultThinkingLevel } : {}),
     };
   }
 

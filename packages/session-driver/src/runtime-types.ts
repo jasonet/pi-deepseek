@@ -53,6 +53,15 @@ export type RuntimeCustomModelThinkingFormat =
   | "qwen"
   | "qwen-chat-template";
 
+export function isCustomModelProviderId(id: string | undefined): boolean {
+  return Boolean(id && /^(?:custom-[a-z0-9][a-z0-9._-]*|(?:easy[-_.]?)?(?:cli[-_.]?proxy|proxy[-_.]?cli)(?:[-_.]?api)?)$/i.test(id));
+}
+
+export function pickPreferredChatModel<T extends { readonly modelId: string }>(models: readonly T[]): T | undefined {
+  return models.find(({ modelId }) => /deepseek.*flash/i.test(modelId))
+    ?? models.find(({ modelId }) => /grok[\s_.-]*4[\s_.-]+7(?:\b|_)/i.test(modelId));
+}
+
 export interface RuntimeCustomModelProviderRecord {
   readonly id: string;
   readonly name: string;
@@ -69,6 +78,7 @@ export interface SaveRuntimeCustomModelProviderInput {
   /** Omit while editing to preserve the currently stored key. */
   readonly apiKey?: string;
   readonly thinkingFormat?: RuntimeCustomModelThinkingFormat;
+  readonly modelsOnly?: boolean;
   readonly models: readonly RuntimeCustomModelRecord[];
 }
 
@@ -76,6 +86,7 @@ export interface ProbeRuntimeCustomModelProviderInput {
   readonly baseUrl: string;
   readonly apiKey?: string;
   readonly providerId?: string;
+  readonly modelListOnly?: boolean;
 }
 
 export type ProbeRuntimeCustomModelProviderResult =

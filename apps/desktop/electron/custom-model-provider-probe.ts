@@ -17,7 +17,7 @@ interface CompletionProbeFailure {
 export async function probeCustomModelProvider(
   input: ProbeRuntimeCustomModelProviderInput,
   fetcher: typeof fetch,
-  resolveSavedApiKey?: (providerId: string) => Promise<string | undefined>,
+  resolveSavedHeaders?: (providerId: string, baseUrl: string) => Promise<Readonly<Record<string, string>>>,
 ): Promise<ProbeRuntimeCustomModelProviderResult> {
   let modelsUrl: URL;
   let baseUrl: string;
@@ -28,23 +28,18 @@ export async function probeCustomModelProvider(
     return { ok: false, message: error instanceof Error ? error.message : String(error) };
   }
 
-  let effectiveApiKey = input.apiKey?.trim();
-  if (!effectiveApiKey && input.providerId && resolveSavedApiKey) {
-    try {
-      effectiveApiKey = (await resolveSavedApiKey(input.providerId))?.trim();
-    } catch {
-      // If resolving saved API key fails, continue with unauthenticated probe
-    }
-  }
-
   try {
+    const apiKey = input.apiKey?.trim();
     const headers: Record<string, string> = { accept: "application/json" };
-    if (effectiveApiKey) {
-      headers.authorization = `Bearer ${effectiveApiKey}`;
+    if (apiKey) {
+      headers.authorization = `Bearer ${apiKey}`;
+    } else if (input.providerId && resolveSavedHeaders) {
+      Object.assign(headers, await resolveSavedHeaders(input.providerId, baseUrl));
     }
     const response = await fetcher(modelsUrl, {
       headers,
       signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
+      ...(input.modelListOnly ? { redirect: "error" } : {}),
     });
     if (!response.ok) {
       const detail = (await response.text()).trim().slice(0, 300);
@@ -60,8 +55,11 @@ export async function probeCustomModelProvider(
       return { ok: false, message: "Connected, but the server returned no models." };
     }
 
-    const thinkingFormat = await detectThinkingFormat(baseUrl, headers, fetcher);
     const recommendedModelId = selectRecommendedModelId(models);
+    if (input.modelListOnly) {
+      return { ok: true, message: "", thinkingFormat: "auto", models, recommendedModelId };
+    }
+    const thinkingFormat = await detectThinkingFormat(baseUrl, headers, fetcher);
     const completionFailure = await probeStreamingCompletion({
       baseUrl,
       modelId: recommendedModelId,

@@ -401,6 +401,7 @@ declare module "@pi-gui/session-driver/runtime-types" {
     readonly baseUrl: string;
     readonly apiKey?: string;
     readonly thinkingFormat?: RuntimeCustomModelThinkingFormat;
+    readonly modelsOnly?: boolean;
     readonly models: readonly RuntimeCustomModelRecord[];
   }
 
@@ -448,6 +449,8 @@ declare module "@pi-gui/session-driver/runtime-types" {
     readonly enabledModelPatterns: readonly string[];
   }
 
+  export function pickPreferredChatModel<T extends { readonly modelId: string }>(models: readonly T[]): T | undefined;
+  export function isCustomModelProviderId(id: string | undefined): boolean;
   export const NO_ENABLED_MODELS_PATTERN: "__pi_gui_no_enabled_models__";
 
   export interface RuntimeLoginAuthInfo {

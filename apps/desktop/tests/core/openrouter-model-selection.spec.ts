@@ -31,7 +31,7 @@ test("OpenRouter enabled-model editor supports none, all, and smart selection", 
   try {
     const window = await harness.firstWindow();
     await window.keyboard.press(desktopShortcut(","));
-    await window.getByRole("button", { name: "Models", exact: true }).click();
+    await window.getByRole("button", { name: "Default Model", exact: true }).click();
     const disclosure = window.locator(".settings-disclosure", {
       has: window.locator(".settings-disclosure__summary", { hasText: "Edit enabled models" }),
     }).first();

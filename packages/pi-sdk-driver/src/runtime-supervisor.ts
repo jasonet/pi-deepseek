@@ -31,7 +31,7 @@ import type {
   RuntimeSnapshot,
   SaveRuntimeCustomModelProviderInput,
 } from "@pi-gui/session-driver/runtime-types";
-import { NO_ENABLED_MODELS_PATTERN } from "@pi-gui/session-driver/runtime-types";
+import { isCustomModelProviderId, NO_ENABLED_MODELS_PATTERN, pickPreferredChatModel } from "@pi-gui/session-driver/runtime-types";
 import type { WorkspaceRef } from "@pi-gui/session-driver";
 import { registerGrokOAuthProvider } from "./grok-oauth-provider.js";
 import { createRuntimeDependencies } from "./runtime-deps.js";
@@ -137,7 +137,7 @@ export class RuntimeSupervisor implements RuntimeResourceDriver {
   async listCustomModelProviders(): Promise<readonly RuntimeCustomModelProviderRecord[]> {
     const config = await readModelsJsonConfig(join(this.agentDir, "models.json"));
     return Object.entries(config.providers)
-      .filter(([providerId, provider]) => providerId.startsWith("custom-") && Array.isArray(provider.models))
+      .filter(([providerId, provider]) => isCustomModelProviderId(providerId) && Array.isArray(provider.models))
       .map(([providerId, provider]) => ({
         id: providerId,
         name: readNonEmptyString(provider.name) ?? providerId,
@@ -151,13 +151,21 @@ export class RuntimeSupervisor implements RuntimeResourceDriver {
       .sort((left, right) => left.name.localeCompare(right.name));
   }
 
-  async getCustomModelProviderApiKey(providerId: string): Promise<string | undefined> {
-    const normalizedId = normalizeCustomProviderId(providerId);
-    const auth = this.authStorage.get(normalizedId);
-    if (auth?.type === "api_key" && auth.key) {
-      return auth.key;
+  async getCustomModelProviderHeaders(providerId: string, baseUrl: string): Promise<Readonly<Record<string, string>>> {
+    const id = normalizeCustomProviderId(providerId, true);
+    const config = await readModelsJsonConfig(join(this.agentDir, "models.json"));
+    const savedUrl = readNonEmptyString(config.providers[id]?.baseUrl);
+    if (!savedUrl || normalizeCustomProviderBaseUrl(savedUrl) !== baseUrl) return {};
+    const model = this.modelRegistry.getAll().find((candidate) =>
+      candidate.provider === id && candidate.baseUrl.replace(/\/+$/, "") === baseUrl,
+    );
+    const auth = model ? await this.modelRegistry.getApiKeyAndHeaders(model) : undefined;
+    if (!auth?.ok) return {};
+    const headers = { ...auth.headers };
+    if (auth.apiKey && !Object.keys(headers).some((name) => name.toLowerCase() === "authorization")) {
+      headers.authorization = `Bearer ${auth.apiKey}`;
     }
-    return undefined;
+    return headers;
   }
 
   async saveCustomModelProvider(
@@ -165,7 +173,6 @@ export class RuntimeSupervisor implements RuntimeResourceDriver {
     input: SaveRuntimeCustomModelProviderInput,
   ): Promise<RuntimeSnapshot> {
     const context = await this.ensureContext(workspace);
-    const providerId = normalizeCustomProviderId(input.id);
     const providerName = input.name.trim();
     if (!providerName) {
       throw new Error("Provider name is required.");
@@ -174,6 +181,7 @@ export class RuntimeSupervisor implements RuntimeResourceDriver {
     const models = normalizeCustomModels(input.models);
     const modelsPath = join(this.agentDir, "models.json");
     const config = await readModelsJsonConfig(modelsPath);
+    const providerId = normalizeCustomProviderId(input.id, Object.hasOwn(config.providers, input.id.trim().toLowerCase()));
     const existing = config.providers[providerId] ?? {};
     const existingThinkingFormat = normalizeCustomModelThinkingFormat(
       isRecord(existing.compat) ? existing.compat.thinkingFormat : undefined,
@@ -181,39 +189,58 @@ export class RuntimeSupervisor implements RuntimeResourceDriver {
     const thinkingFormat = normalizeCustomModelThinkingFormat(
       input.thinkingFormat ?? existingThinkingFormat,
     );
-    config.providers[providerId] = {
-      ...existing,
-      name: providerName,
-      baseUrl,
-      api: "openai-completions",
-      // The real credential lives in auth.json. This fallback keeps local
-      // OpenAI-compatible servers usable when they ignore authentication.
-      apiKey: "pi-deepseek-local",
-      authHeader: true,
-      compat: {
-        supportsDeveloperRole: false,
-        supportsReasoningEffort: false,
-        supportsUsageInStreaming: false,
-        maxTokensField: "max_tokens",
-        ...(thinkingFormat === "auto" ? {} : { thinkingFormat }),
-      },
-      models: models.map((model) => ({
-        id: model.id,
-        name: model.name,
-        reasoning: model.reasoning,
-        input: model.supportsImages ? ["text", "image"] : ["text"],
-        contextWindow: model.contextWindow,
-        maxTokens: model.maxTokens,
-        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-      })),
-    };
+    const savedModels = models.map((model) => ({
+      id: model.id,
+      name: model.name,
+      reasoning: model.reasoning,
+      input: model.supportsImages ? ["text", "image"] : ["text"],
+      contextWindow: model.contextWindow,
+      maxTokens: model.maxTokens,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    }));
+    if (input.modelsOnly) {
+      const savedUrl = readNonEmptyString(existing.baseUrl);
+      if (!savedUrl || normalizeCustomProviderBaseUrl(savedUrl) !== baseUrl) {
+        throw new Error("The provider configuration changed. Refresh its model list again.");
+      }
+      const previous = new Map(
+        (Array.isArray(existing.models) ? existing.models : [])
+          .filter(isRecord).map((model) => [model.id, model]),
+      );
+      config.providers[providerId] = {
+        ...existing,
+        models: savedModels.map((model) => {
+          const oldModel = previous.get(model.id);
+          return oldModel ? { ...oldModel, name: model.name, reasoning: model.reasoning, input: model.input } : model;
+        }),
+      };
+    } else {
+      config.providers[providerId] = {
+        ...existing,
+        name: providerName,
+        baseUrl,
+        api: "openai-completions",
+        apiKey: "pi-deepseek-local",
+        authHeader: true,
+        compat: {
+          supportsDeveloperRole: false,
+          supportsReasoningEffort: false,
+          supportsUsageInStreaming: false,
+          maxTokensField: "max_tokens",
+          ...(thinkingFormat === "auto" ? {} : { thinkingFormat }),
+        },
+        models: savedModels,
+      };
+    }
     await writeModelsJsonConfig(modelsPath, config);
 
-    const apiKey = input.apiKey?.trim();
-    if (apiKey) {
-      this.authStorage.set(providerId, { type: "api_key", key: apiKey });
-    } else if (!this.authStorage.hasAuth(providerId)) {
-      this.authStorage.set(providerId, { type: "api_key", key: "pi-deepseek-local" });
+    if (!input.modelsOnly) {
+      const apiKey = input.apiKey?.trim();
+      if (apiKey) {
+        this.authStorage.set(providerId, { type: "api_key", key: apiKey });
+      } else if (!this.authStorage.hasAuth(providerId)) {
+        this.authStorage.set(providerId, { type: "api_key", key: "pi-deepseek-local" });
+      }
     }
 
     this.refreshModelRegistry();
@@ -225,9 +252,9 @@ export class RuntimeSupervisor implements RuntimeResourceDriver {
 
   async removeCustomModelProvider(workspace: WorkspaceRef, providerId: string): Promise<RuntimeSnapshot> {
     const context = await this.ensureContext(workspace);
-    const normalizedId = normalizeCustomProviderId(providerId);
     const modelsPath = join(this.agentDir, "models.json");
     const config = await readModelsJsonConfig(modelsPath);
+    const normalizedId = normalizeCustomProviderId(providerId, Object.hasOwn(config.providers, providerId.trim().toLowerCase()));
     delete config.providers[normalizedId];
     await writeModelsJsonConfig(modelsPath, config);
     this.authStorage.remove(normalizedId);
@@ -708,12 +735,8 @@ export class RuntimeSupervisor implements RuntimeResourceDriver {
       return;
     }
 
-    // Prefer V4 Pro for deepseek; otherwise use the first available model.
-    const preferredModel =
-      providerId === "deepseek"
-        ? providerModels.find((model) => model.id.startsWith("deepseek-v4-pro"))
-        : undefined;
-    const model = preferredModel ?? providerModels[0];
+    const preferred = pickPreferredChatModel(providerModels.map((model) => ({ modelId: model.id, model })));
+    const model = preferred?.model ?? providerModels[0];
 
     context.settingsManager.setDefaultModelAndProvider(providerId, model!.id);
     await context.settingsManager.flush();
@@ -980,9 +1003,9 @@ async function writeModelsJsonConfig(filePath: string, config: ModelsJsonConfig)
   await rename(temporaryPath, filePath);
 }
 
-function normalizeCustomProviderId(value: string): string {
+function normalizeCustomProviderId(value: string, allowLegacyProxy = false): string {
   const providerId = value.trim().toLowerCase();
-  if (!/^custom-[a-z0-9][a-z0-9._-]*$/.test(providerId)) {
+  if (!/^custom-[a-z0-9][a-z0-9._-]*$/.test(providerId) && !(allowLegacyProxy && isCustomModelProviderId(providerId))) {
     throw new Error('Provider ID must start with "custom-" and use only letters, numbers, dots, underscores, or hyphens.');
   }
   return providerId;
@@ -1222,7 +1245,7 @@ const DESKTOP_API_KEY_PROVIDER_IDS = new Set([
 ]);
 
 function providerSupportsDesktopApiKeySetup(providerId: string): boolean {
-  return providerId.startsWith("custom-") || DESKTOP_API_KEY_PROVIDER_IDS.has(providerId);
+  return isCustomModelProviderId(providerId) || DESKTOP_API_KEY_PROVIDER_IDS.has(providerId);
 }
 
 function inferProviderAuthSource(

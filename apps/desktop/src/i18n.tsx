@@ -65,6 +65,14 @@ const translations: Record<Locale, Record<string, string>> = {
 
     // Composer
     "composer.placeholder": "Send a message…",
+    "composer.modelUnavailable": "Model unavailable",
+    "composer.refreshModelDescription": "{model} may have been retired. Refresh the provider’s list and choose an available model.",
+    "composer.refreshModelList": "Refresh model list",
+    "composer.refreshingModels": "Refreshing models…",
+    "composer.modelsRefreshed": "Model list updated. Select the models you want to keep and save.",
+    "composer.modelProviderRemoved": "This provider has no saved configuration.",
+    "composer.dismissModelNotice": "Dismiss",
+    "composer.openProviders": "Open Model Providers",
     "composer.attachments": "Attachments",
     "composer.queuedMessages": "Queued messages",
     "composer.clearAttachments": "Clear attachments",
@@ -226,7 +234,7 @@ const translations: Record<Locale, Record<string, string>> = {
     "settings.appearance.transparencyDesc": "Let desktop colors show through supported surfaces.",
 
     // Settings → Providers
-    "settings.providers": "Providers",
+    "settings.providers": "Model Providers",
     "settings.providers.description": "Connect providers and manage auth for {workspace}.",
     "settings.providers.connected": "Connected",
     "settings.providers.connectedDesc": "Connected providers are used first for picking models.",
@@ -294,7 +302,7 @@ const translations: Record<Locale, Record<string, string>> = {
     "settings.channels.description": "Configure IM entry points and provider parameters for remote pi sessions.",
 
     // Settings → Models
-    "settings.models": "Models",
+    "settings.models": "Default Model",
     "settings.models.description": "Choose the default model and which models appear in pickers.",
     "settings.models.defaultModel": "Default model",
     "settings.models.defaultModelDesc": "Choose the default model for new sessions.",
@@ -478,12 +486,12 @@ const translations: Record<Locale, Record<string, string>> = {
 
     // Model onboarding
     "onboarding.noModelsAvailable": "No models available",
-    "onboarding.noModelsAvailableDesc": "Connect a provider in Settings > Providers before choosing a model or setting a default.",
-    "onboarding.openSettingsProviders": "Open Settings > Providers",
-    "onboarding.noModelsAvailableEnabled": "All available models are currently disabled. Open Settings > Models to enable models.",
-    "onboarding.openSettingsModels": "Open Settings > Models",
+    "onboarding.noModelsAvailableDesc": "Connect a provider in Settings > Model Providers before choosing a model or setting a default.",
+    "onboarding.openSettingsProviders": "Open Settings > Model Providers",
+    "onboarding.noModelsAvailableEnabled": "All available models are currently disabled. Open Settings > Default Model to enable models.",
+    "onboarding.openSettingsModels": "Open Settings > Default Model",
     "onboarding.noDefaultModel": "No default model set",
-    "onboarding.noDefaultModelDesc": "Set a default model in Settings > Models.",
+    "onboarding.noDefaultModelDesc": "Set a default model in Settings > Default Model.",
     "onboarding.defaultModelUnavailable": "Default model unavailable",
     "onboarding.selectedModelUnavailable": "Selected model unavailable",
 
@@ -586,6 +594,14 @@ const translations: Record<Locale, Record<string, string>> = {
 
     // Composer
     "composer.placeholder": "发送消息…",
+    "composer.modelUnavailable": "模型不可用",
+    "composer.refreshModelDescription": "{model} 可能已下线。请重新拉取供应商的模型列表并选择可用模型。",
+    "composer.refreshModelList": "重新拉取模型列表",
+    "composer.refreshingModels": "正在拉取模型列表…",
+    "composer.modelsRefreshed": "已拉取最新列表。请选择要保留的模型并保存。",
+    "composer.modelProviderRemoved": "没有此供应商的已保存配置。",
+    "composer.dismissModelNotice": "关闭提示",
+    "composer.openProviders": "打开供应商设置",
     "composer.attachments": "附件",
     "composer.queuedMessages": "排队消息",
     "composer.clearAttachments": "清除附件",
@@ -747,7 +763,7 @@ const translations: Record<Locale, Record<string, string>> = {
     "settings.appearance.transparencyDesc": "允许桌面颜色透过支持的区域显示。",
 
     // Settings → Providers
-    "settings.providers": "提供商",
+    "settings.providers": "模型供应商",
     "settings.providers.description": "为 {workspace} 连接提供商并管理认证。",
     "settings.providers.connected": "已连接",
     "settings.providers.connectedDesc": "已连接的提供商会优先用于选择模型。",
@@ -811,7 +827,7 @@ const translations: Record<Locale, Record<string, string>> = {
     "settings.providers.customRemoveConfirm": "移除 {provider} 及其已保存的密钥？",
 
     // Settings → Models
-    "settings.models": "模型",
+    "settings.models": "默认模型",
     "settings.models.description": "选择默认模型以及哪些模型出现在选择器中。",
     "settings.models.defaultModel": "默认模型",
     "settings.models.defaultModelDesc": "为新会话选择默认模型。",
@@ -1121,6 +1137,14 @@ const translations: Record<Locale, Record<string, string>> = {
 
     // Composer
     "composer.placeholder": "發送訊息…",
+    "composer.modelUnavailable": "模型無法使用",
+    "composer.refreshModelDescription": "{model} 可能已下線。請重新取得供應商的模型清單，並選擇可用模型。",
+    "composer.refreshModelList": "重新取得模型清單",
+    "composer.refreshingModels": "正在取得模型清單…",
+    "composer.modelsRefreshed": "已取得最新清單。請選擇要保留的模型並儲存。",
+    "composer.modelProviderRemoved": "沒有此供應商的已儲存設定。",
+    "composer.dismissModelNotice": "關閉提示",
+    "composer.openProviders": "開啟供應商設定",
     "composer.attachments": "附件",
     "composer.queuedMessages": "佇列訊息",
     "composer.clearAttachments": "清除附件",
@@ -1280,7 +1304,7 @@ const translations: Record<Locale, Record<string, string>> = {
     "settings.appearance.transparencyDesc": "允許桌面顏色透過支援的區域顯示。",
 
     // Settings → Providers
-    "settings.providers": "提供者",
+    "settings.providers": "模型供應商",
     "settings.providers.description": "為 {workspace} 連線提供者並管理認證。",
     "settings.providers.connected": "已連線",
     "settings.providers.connectedDesc": "已連線的提供者會優先於選擇模型。",
@@ -1342,7 +1366,7 @@ const translations: Record<Locale, Record<string, string>> = {
     "settings.providers.customRemoveConfirm": "移除 {provider} 及其已儲存的金鑰？",
 
     // Settings → Models
-    "settings.models": "模型",
+    "settings.models": "預設模型",
     "settings.models.description": "選擇預設模型以及哪些模型出現在選擇器中。",
     "settings.models.defaultModel": "預設模型",
     "settings.models.defaultModelDesc": "為新會話選擇預設模型。",
@@ -1540,6 +1564,14 @@ const translations: Record<Locale, Record<string, string>> = {
 
     // Composer
     "composer.placeholder": "メッセージを送信…",
+    "composer.modelUnavailable": "モデルを利用できません",
+    "composer.refreshModelDescription": "{model} は提供を終了した可能性があります。一覧を更新し、利用できるモデルを選択してください。",
+    "composer.refreshModelList": "モデル一覧を更新",
+    "composer.refreshingModels": "モデル一覧を更新中…",
+    "composer.modelsRefreshed": "最新の一覧を取得しました。使用するモデルを選択して保存してください。",
+    "composer.modelProviderRemoved": "このプロバイダーの設定が見つかりません。",
+    "composer.dismissModelNotice": "閉じる",
+    "composer.openProviders": "プロバイダー設定を開く",
     "composer.attachments": "添付ファイル",
     "composer.queuedMessages": "キュー内メッセージ",
     "composer.clearAttachments": "添付をクリア",
@@ -1699,7 +1731,7 @@ const translations: Record<Locale, Record<string, string>> = {
     "settings.appearance.transparencyDesc": "対応している領域でデスクトップの色を透過表示します。",
 
     // Settings → Providers
-    "settings.providers": "プロバイダー",
+    "settings.providers": "モデルプロバイダー",
     "settings.providers.description": "{workspace} のプロバイダーを接続し認証を管理します。",
     "settings.providers.connected": "接続済み",
     "settings.providers.connectedDesc": "接続済みプロバイダーがモデル選択時に優先されます。",
@@ -1762,7 +1794,7 @@ const translations: Record<Locale, Record<string, string>> = {
     "settings.providers.customRemoveConfirm": "{provider} と保存済み認証情報を削除しますか？",
 
     // Settings → Models
-    "settings.models": "モデル",
+    "settings.models": "デフォルトモデル",
     "settings.models.description": "デフォルトモデルとピッカーに表示するモデルを選択します。",
     "settings.models.defaultModel": "デフォルトモデル",
     "settings.models.defaultModelDesc": "新規セッションのデフォルトモデルを選択します。",

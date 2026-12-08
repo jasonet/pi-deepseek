@@ -515,7 +515,7 @@ export const handlers: Record<string, Handler> = {
     return state;
   },
   [desktopIpc.listCustomModelProviders]: () => store.listCustomModelProviders(),
-  [desktopIpc.probeCustomModelProvider]: (input: any) => probeCustomModelProvider(input, fetch),
+  [desktopIpc.probeCustomModelProvider]: (input: any) => probeCustomModelProvider(input, fetch, (providerId, baseUrl) => store.getCustomModelProviderHeaders(providerId, baseUrl)),
   [desktopIpc.saveCustomModelProvider]: (workspaceId: string, input: any) =>
     store.saveCustomModelProvider(workspaceId, input),
   [desktopIpc.removeCustomModelProvider]: (workspaceId: string, providerId: string) =>

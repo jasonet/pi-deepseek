@@ -6,11 +6,12 @@ import type {
   SaveRuntimeCustomModelProviderInput,
 } from "@pi-gui/session-driver/runtime-types";
 import { PlusIcon } from "./icons";
-import { useT } from "./i18n";
+import { translate, useLocale, useT } from "./i18n";
 import { SettingsGroup } from "./settings-utils";
 
 interface SettingsCustomProvidersProps {
   readonly workspaceId?: string;
+  readonly recovery?: { readonly providerId: string; readonly onClose: (saved: boolean) => void; readonly onOpenProviders: () => void };
 }
 
 interface ProviderDraft {
@@ -37,8 +38,9 @@ const EMPTY_DRAFT: ProviderDraft = {
   selectedModelIds: new Set(),
 };
 
-export function SettingsCustomProviders({ workspaceId }: SettingsCustomProvidersProps) {
+export function SettingsCustomProviders({ workspaceId, recovery }: SettingsCustomProvidersProps) {
   const t = useT();
+  const { locale } = useLocale();
   const [providers, setProviders] = useState<readonly RuntimeCustomModelProviderRecord[]>([]);
   const [draft, setDraft] = useState<ProviderDraft | null>(null);
   const [loading, setLoading] = useState(true);
@@ -58,9 +60,37 @@ export function SettingsCustomProviders({ workspaceId }: SettingsCustomProviders
     }
   }, []);
 
+  const recoveryProviderId = recovery?.providerId;
   useEffect(() => {
-    void loadProviders();
-  }, [loadProviders]);
+    if (!recoveryProviderId) {
+      void loadProviders();
+      return;
+    }
+    const api = window.piApp;
+    if (!api) return;
+    let active = true;
+    setPending(true);
+    void (async () => {
+      const provider = (await api.listCustomModelProviders()).find((entry) => entry.id === recoveryProviderId);
+      if (!active) return;
+      if (!provider) {
+        setError(translate(locale, "composer.modelProviderRemoved"));
+        return;
+      }
+      const savedDraft = draftFromProvider(provider);
+      setDraft(savedDraft);
+      const result = await discoverModels(api, savedDraft, true);
+      if (!active) return;
+      if (result.ok) {
+        setDraft({ ...savedDraft, ...result.patch });
+        setStatus(translate(locale, "composer.modelsRefreshed"));
+      } else {
+        setError(result.message);
+      }
+    })().catch((cause) => { if (active) setError(String(cause)); })
+      .finally(() => { if (active) setPending(false); });
+    return () => { active = false; };
+  }, [loadProviders, recoveryProviderId, locale]);
 
   const selectedModels = useMemo(
     () => draft?.models.filter((model) => draft.selectedModelIds.has(model.id)) ?? [],
@@ -73,16 +103,7 @@ export function SettingsCustomProviders({ workspaceId }: SettingsCustomProviders
   };
 
   const openEdit = (provider: RuntimeCustomModelProviderRecord) => {
-    setDraft({
-      editing: true,
-      id: provider.id,
-      name: provider.name,
-      baseUrl: provider.baseUrl,
-      apiKey: provider.hasApiKey ? MASKED_KEY_PLACEHOLDER : "",
-      thinkingFormat: provider.thinkingFormat,
-      models: provider.models,
-      selectedModelIds: new Set(provider.models.map((model) => model.id)),
-    });
+    setDraft(draftFromProvider(provider));
     resetFeedback();
   };
 
@@ -102,35 +123,19 @@ export function SettingsCustomProviders({ workspaceId }: SettingsCustomProviders
     if (!draft || !window.piApp) return;
     setPending(true);
     resetFeedback();
-    const effectiveApiKey = draft.apiKey.trim() === MASKED_KEY_PLACEHOLDER ? undefined : draft.apiKey.trim();
-    const result = await window.piApp.probeCustomModelProvider({
-      baseUrl: draft.baseUrl,
-      ...(effectiveApiKey ? { apiKey: effectiveApiKey } : {}),
-      ...(draft.editing ? { providerId: draft.id } : {}),
-    });
-    setPending(false);
-    if (!result.ok) {
-      setError(result.message);
-      return;
+    try {
+      const result = await discoverModels(window.piApp, draft, Boolean(recovery));
+      if (!result.ok) {
+        setError(result.message);
+        return;
+      }
+      updateDraft(result.patch);
+      setStatus(recovery ? t("composer.modelsRefreshed") : result.message);
+    } catch (cause) {
+      setError(String(cause));
+    } finally {
+      setPending(false);
     }
-    const existingModels = new Map(draft.models.map((model) => [model.id, model]));
-    const discoveredModels = result.models.map((model) => {
-      const existing = existingModels.get(model.id);
-      return existing ? {
-        ...model,
-        reasoning: existing.reasoning ?? false,
-        supportsImages: existing.supportsImages ?? model.supportsImages ?? false,
-      } : {
-        ...model,
-        reasoning: false,
-      };
-    });
-    updateDraft({
-      models: discoveredModels,
-      thinkingFormat: result.thinkingFormat,
-      selectedModelIds: new Set(discoveredModels.map((m) => m.id)),
-    });
-    setStatus(result.message);
   };
 
   const toggleAllModels = (select: boolean) => {
@@ -190,16 +195,25 @@ export function SettingsCustomProviders({ workspaceId }: SettingsCustomProviders
       baseUrl: draft.baseUrl,
       ...(effectiveApiKey ? { apiKey: effectiveApiKey } : {}),
       thinkingFormat: draft.thinkingFormat,
+      ...(recovery ? { modelsOnly: true } : {}),
       models: selectedModels,
     };
-    const nextState = await window.piApp.saveCustomModelProvider(workspaceId, input);
-    setPending(false);
-    if (nextState.lastError) {
-      setError(nextState.lastError);
-      return;
+    try {
+      const nextState = await window.piApp.saveCustomModelProvider(workspaceId, input);
+      if (nextState.lastError) {
+        setError(nextState.lastError);
+        return;
+      }
+      if (recovery) recovery.onClose(true);
+      else {
+        await loadProviders();
+        setDraft(null);
+      }
+    } catch (cause) {
+      setError(String(cause));
+    } finally {
+      setPending(false);
     }
-    await loadProviders();
-    setDraft(null);
   };
 
   const removeProvider = async (provider: RuntimeCustomModelProviderRecord) => {
@@ -221,7 +235,7 @@ export function SettingsCustomProviders({ workspaceId }: SettingsCustomProviders
 
   return (
     <>
-      <SettingsGroup
+      {recovery ? null : <SettingsGroup
         title={t("settings.providers.custom")}
         description={t("settings.providers.customDesc")}
       >
@@ -261,14 +275,37 @@ export function SettingsCustomProviders({ workspaceId }: SettingsCustomProviders
             </button>
           </div>
         </div>
-      </SettingsGroup>
+      </SettingsGroup>}
+
+      {recovery && !draft ? (
+        <div className="extension-dialog-backdrop">
+          <div className="extension-dialog" role="dialog" aria-modal="true" aria-label={t("composer.refreshModelList")}>
+            {error ? <p role="alert">{error}</p> : <p role="status">{t("composer.refreshingModels")}</p>}
+            <div className="extension-dialog__actions">
+              {error ? <button className="button" type="button" onClick={recovery.onOpenProviders}>
+                {t("composer.openProviders")}
+              </button> : null}
+              <button className="button button--secondary" type="button" autoFocus onClick={() => recovery.onClose(false)}>
+                {t("common.cancel")}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       {draft ? (
         <div className="extension-dialog-backdrop">
-          <div className="extension-dialog custom-provider-dialog" data-testid="custom-provider-dialog">
+          <div className="extension-dialog custom-provider-dialog" data-testid="custom-provider-dialog"
+            role="dialog" aria-modal="true" onKeyDown={(event) => {
+              if (event.key === "Escape" && !pending && recovery) {
+                event.preventDefault();
+                recovery.onClose(false);
+              }
+            }} aria-label={recovery ? t("composer.refreshModelList") : t(draft.editing ? "settings.providers.customEditTitle" : "settings.providers.customCreateTitle")}>
             <div className="extension-dialog__title">
               {draft.editing ? t("settings.providers.customEditTitle") : t("settings.providers.customCreateTitle")}
             </div>
+            {recovery ? <p className="extension-dialog__body">{draft.name} · {draft.baseUrl}</p> : (
             <div className="custom-provider-dialog__fields">
               <label className="custom-provider-dialog__field">
                 <span>{t("settings.providers.customName")}</span>
@@ -331,10 +368,13 @@ export function SettingsCustomProviders({ workspaceId }: SettingsCustomProviders
                 </select>
               </label>
             </div>
+            )}
 
             <div className="custom-provider-dialog__probe-row">
               <button className="button button--secondary" disabled={pending || !draft.baseUrl.trim()} type="button" onClick={() => void testConnection()}>
-                {pending ? t("settings.providers.customTesting") : t("settings.providers.customTest")}
+                {recovery
+                  ? t(pending ? "composer.refreshingModels" : "composer.refreshModelList")
+                  : t(pending ? "settings.providers.customTesting" : "settings.providers.customTest")}
               </button>
               {status ? <span className="custom-provider-dialog__status custom-provider-dialog__status--ok">{status}</span> : null}
             </div>
@@ -345,7 +385,7 @@ export function SettingsCustomProviders({ workspaceId }: SettingsCustomProviders
                   <strong>{t("settings.providers.customDiscovered")}</strong>
                   {draft.models.length > 0 ? (
                     <button
-                      type="button"
+                      type="button" disabled={pending}
                       className="button button--ghost"
                       style={{ padding: "2px 6px", fontSize: "11px", height: "auto" }}
                       onClick={() => toggleAllModels(selectedModels.length < draft.models.length)}
@@ -362,19 +402,19 @@ export function SettingsCustomProviders({ workspaceId }: SettingsCustomProviders
                     <label className="settings-toggle settings-toggle--row">
                       <input
                         checked={draft.selectedModelIds.has(model.id)}
-                        type="checkbox"
+                        type="checkbox" disabled={pending}
                         onChange={(event) => toggleModel(model.id, event.target.checked)}
                       />
                       <span><strong>{model.name}</strong><span className="settings-list__meta"> · {model.id}</span></span>
                     </label>
                     <div className="custom-provider-dialog__capabilities">
-                      <label><input checked={model.reasoning} type="checkbox" onChange={(event) => toggleModelCapability(model.id, "reasoning", event.target.checked)} /> {t("settings.providers.customReasoning")}</label>
-                      <label><input checked={model.supportsImages} type="checkbox" onChange={(event) => toggleModelCapability(model.id, "supportsImages", event.target.checked)} /> {t("settings.providers.customImages")}</label>
+                      <label><input checked={model.reasoning} type="checkbox" disabled={pending} onChange={(event) => toggleModelCapability(model.id, "reasoning", event.target.checked)} /> {t("settings.providers.customReasoning")}</label>
+                      <label><input checked={model.supportsImages} type="checkbox" disabled={pending} onChange={(event) => toggleModelCapability(model.id, "supportsImages", event.target.checked)} /> {t("settings.providers.customImages")}</label>
                     </div>
                   </div>
                 )) : <p className="extension-dialog__body">{t("settings.providers.customNoModels")}</p>}
               </div>
-              <div className="custom-provider-dialog__manual-model">
+              {recovery ? null : <div className="custom-provider-dialog__manual-model">
                 <input
                   aria-label={t("settings.providers.customManualModel")}
                   className="settings-search"
@@ -391,17 +431,18 @@ export function SettingsCustomProviders({ workspaceId }: SettingsCustomProviders
                 <button className="button button--secondary" disabled={!manualModelId.trim()} type="button" onClick={addManualModel}>
                   {t("settings.providers.customAddModel")}
                 </button>
-              </div>
+              </div>}
             </div>
 
             {error ? <p className="extension-dialog__body settings-warning">{error}</p> : null}
             <div className="extension-dialog__actions">
-              <button className="button button--secondary" disabled={pending} type="button" onClick={() => setDraft(null)}>
+              <button className="button button--secondary" disabled={pending} type="button" autoFocus={Boolean(recovery)}
+                onClick={() => recovery ? recovery.onClose(false) : setDraft(null)}>
                 {t("common.cancel")}
               </button>
               <button
                 className="button"
-                disabled={pending || !draft.name.trim() || !draft.baseUrl.trim() || selectedModels.length === 0}
+                disabled={pending || (Boolean(recovery) && !status) || !draft.name.trim() || !draft.baseUrl.trim() || selectedModels.length === 0}
                 type="button"
                 onClick={() => void saveProvider()}
               >
@@ -413,6 +454,48 @@ export function SettingsCustomProviders({ workspaceId }: SettingsCustomProviders
       ) : null}
     </>
   );
+}
+
+function draftFromProvider(provider: RuntimeCustomModelProviderRecord): ProviderDraft {
+  return {
+    editing: true,
+    id: provider.id,
+    name: provider.name,
+    baseUrl: provider.baseUrl,
+    apiKey: provider.hasApiKey ? MASKED_KEY_PLACEHOLDER : "",
+    thinkingFormat: provider.thinkingFormat,
+    models: provider.models,
+    selectedModelIds: new Set(provider.models.map((model) => model.id)),
+  };
+}
+
+async function discoverModels(api: NonNullable<Window["piApp"]>, draft: ProviderDraft, modelListOnly: boolean) {
+  const apiKey = draft.apiKey.trim();
+  const result = await api.probeCustomModelProvider({
+    baseUrl: draft.baseUrl,
+    ...(apiKey && apiKey !== MASKED_KEY_PLACEHOLDER ? { apiKey } : {}),
+    ...(draft.editing ? { providerId: draft.id } : {}),
+    ...(modelListOnly ? { modelListOnly: true } : {}),
+  });
+  if (!result.ok) return result;
+  const existingModels = new Map(draft.models.map((model) => [model.id, model]));
+  const models = result.models.map((model) => {
+    const existing = existingModels.get(model.id);
+    return {
+      ...model,
+      reasoning: existing?.reasoning ?? false,
+      supportsImages: existing?.supportsImages ?? model.supportsImages,
+    };
+  });
+  return {
+    ok: true as const,
+    message: result.message,
+    patch: {
+      models,
+      thinkingFormat: modelListOnly ? draft.thinkingFormat : result.thinkingFormat,
+      selectedModelIds: new Set(models.map((model) => model.id)),
+    },
+  };
 }
 
 function customProviderIdFromName(name: string): string {

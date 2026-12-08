@@ -13,7 +13,10 @@ export function createRuntimeDependencies(options: RuntimeSupervisorOptions = {}
   registerGrokOAuthProvider();
   const agentDir = resolve(options.agentDir ?? getAgentDir());
   const authStorage = options.authStorage ?? AuthStorage.create(join(agentDir, "auth.json"));
-  syncGrokAuthFromFx(authStorage);
+  // Deterministic desktop fixtures have their own credentials.
+  if (!process.env.PI_APP_TEST_MODE || process.env.PI_APP_REAL_AUTH === "1") {
+    syncGrokAuthFromFx(authStorage);
+  }
   const modelRegistry = options.modelRegistry ?? ModelRegistry.create(authStorage, join(agentDir, "models.json"));
   return {
     agentDir,

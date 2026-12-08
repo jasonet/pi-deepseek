@@ -1,3 +1,4 @@
+import { isCustomModelProviderId } from "@pi-gui/session-driver/runtime-types";
 import { access, realpath } from "node:fs/promises";
 import { resolve } from "node:path";
 import {
@@ -457,7 +458,7 @@ export class SessionSupervisor {
         await this.queuePrompt(session, promptText, input.deliverAs!, images);
         if (input.deliverAs === "steer") this.modelStreams.get(session.agent)?.steer(true);
       } else {
-        const restoreAutoRetry = isCustomProvider(session.agent.state.model.provider) && session.autoRetryEnabled;
+        const restoreAutoRetry = isCustomModelProviderId(session.agent.state.model.provider) && session.autoRetryEnabled;
         if (restoreAutoRetry) {
           session.settingsManager.applyOverrides({ retry: { enabled: false } });
         }
@@ -903,7 +904,7 @@ export class SessionSupervisor {
     const upstreamStream = withResponseWatchdog(session.agent.streamFn);
     this.modelStreams.set(session.agent, upstreamStream);
     session.agent.streamFn = async (model, context, options) => {
-      if (!isCustomProvider(model.provider)) {
+      if (!isCustomModelProviderId(model.provider)) {
         return upstreamStream(model, context, options);
       }
 
@@ -1492,7 +1493,7 @@ export class SessionSupervisor {
       case "agent_start":
         record.runningRunId ??= crypto.randomUUID();
         record.status = "running";
-        if (record.session && isCustomProvider(record.session.agent.state.model.provider)) {
+        if (record.session && isCustomModelProviderId(record.session.agent.state.model.provider)) {
           return [sessionUpdatedEvent(record)];
         }
         return toDriverEvents({
@@ -2252,10 +2253,6 @@ function sessionUpdatedEvent(record: ManagedSessionRecord): SessionDriverEvent {
     timestamp: record.updatedAt,
     snapshot: buildSnapshot(record),
   };
-}
-
-function isCustomProvider(provider: string): boolean {
-  return provider.startsWith("custom-");
 }
 
 function customModelTimeoutMs(): number {

@@ -2161,6 +2161,7 @@
   color: var(--muted);
   font-size: 12px;
   line-height: 1.18;
+  overflow-wrap: anywhere;
 }
 
 .model-onboarding-notice__action {

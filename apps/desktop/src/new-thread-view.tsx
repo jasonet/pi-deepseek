@@ -181,7 +181,7 @@ export function NewThreadView({
               activeSlashCommand={activeSlashCommand}
               activeSlashCommandMeta={activeSlashCommandMeta}
               topNotice={(
-                <ModelOnboardingNoticeBanner notice={modelOnboarding.notice} onOpenSettings={onOpenModelSettings} />
+                <ModelOnboardingNoticeBanner notice={modelOnboarding.notice} workspaceId={selectedWorkspaceId} onOpenSettings={onOpenModelSettings} />
               )}
               queuedMessages={[]}
               composerDraft={prompt}

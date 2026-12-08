@@ -376,23 +376,19 @@ export function buildProviderOptions(
     }));
 }
 
+export function selectableRuntimeModels(runtime: RuntimeSnapshot | undefined): readonly RuntimeSnapshot["models"][number][] {
+  if (!runtime) return [];
+  const enabledPatterns = runtime.settings.enabledModelPatterns;
+  const enabled = enabledPatterns.length > 0 ? new Set(enabledPatterns) : undefined;
+  return runtime.models.filter((model) => model.available &&
+    (!enabled || enabled.has(`${model.providerId}/${model.modelId}`)));
+}
+
 export function buildModelOptions(
   runtime: RuntimeSnapshot | undefined,
 ): readonly ComposerModelOption[] {
-  if (!runtime) {
-    return [];
-  }
-
-  const enabledPatterns = runtime.settings.enabledModelPatterns;
-  const allAvailable = enabledPatterns.length === 0;
-  const enabledSet = allAvailable ? undefined : new Set(enabledPatterns);
-
-  return [...runtime.models]
-    .filter((model) => {
-      if (!model.available) return false;
-      if (!enabledSet) return true;
-      return enabledSet.has(`${model.providerId}/${model.modelId}`);
-    })
+  if (!runtime) return [];
+  return [...selectableRuntimeModels(runtime)]
     .sort((left: RuntimeSnapshot["models"][number], right: RuntimeSnapshot["models"][number]) => {
       const providerCompare =
         providerRankForId(runtime.providers, left.providerId) - providerRankForId(runtime.providers, right.providerId);

@@ -13,6 +13,7 @@ export interface TimelineActivity {
   readonly detail?: string;
   readonly metadata?: string;
   readonly tone?: TimelineTone;
+  readonly unavailableModel?: { readonly provider: string; readonly modelId: string };
 }
 
 export interface TimelineToolCall {

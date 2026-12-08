@@ -1705,7 +1705,7 @@ app.whenReady().then(async () => {
     probeCustomModelProvider(
       input,
       (url, init) => net.fetch(url.toString(), init),
-      (providerId) => store.getCustomModelProviderApiKey(providerId),
+      (providerId, baseUrl) => store.getCustomModelProviderHeaders(providerId, baseUrl),
     ),
   );
   ipcMain.handle(desktopIpc.saveCustomModelProvider, (_event, workspaceId: string, input) =>

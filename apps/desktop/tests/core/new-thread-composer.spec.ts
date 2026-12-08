@@ -279,18 +279,18 @@ test("new thread routes disabled-model recovery to settings models", async () =>
     const modelBadge = window.locator(".new-thread__hint .model-selector__badge").first();
     await expect(modelBadge).toBeVisible();
     await expect(modelBadge).toHaveText("No models available");
-    await expect(window.getByTestId("model-onboarding-notice")).toContainText("Settings > Models");
+    await expect(window.getByTestId("model-onboarding-notice")).toContainText("Settings > Default Model");
     await expect(window.getByRole("button", { name: "Start thread" })).toBeDisabled();
 
     await modelBadge.click();
     const dropdown = window.locator(".new-thread__hint .model-selector__dropdown").first();
     await expect(dropdown).toBeVisible();
     await expect(dropdown).toContainText("No models available");
-    await expect(dropdown).not.toContainText("Open Settings > Models");
+    await expect(dropdown).not.toContainText("Open Settings > Default Model");
 
-    await window.getByTestId("model-onboarding-notice").getByRole("button", { name: "Open Settings > Models" }).click();
+    await window.getByTestId("model-onboarding-notice").getByRole("button", { name: "Open Settings > Default Model" }).click();
     await expect(window.getByTestId("settings-surface")).toBeVisible();
-    await expect(window.locator(".view-header__title")).toHaveText("Models");
+    await expect(window.locator(".view-header__title")).toHaveText("Default Model");
   } finally {
     await harness.close();
   }
@@ -322,7 +322,7 @@ test("refreshing after a provider becomes available auto-enables that provider's
     const modelBadge = window.locator(".new-thread__hint .model-selector__badge").first();
     await composer.fill("connect provider");
     await expect(modelBadge).toHaveText("No models available");
-    await expect(notice).toContainText("Open Settings > Providers");
+    await expect(notice).toContainText("Open Settings > Model Providers");
 
     await writeFile(
       join(agentDir, "auth.json"),
@@ -374,12 +374,12 @@ test("settings do not show stale enabled-model pills when no providers are conne
     await openNewThread(window);
 
     await window.getByTestId("new-thread-composer").fill("check no provider settings");
-    await expect(window.getByTestId("model-onboarding-notice")).toContainText("Open Settings > Providers");
+    await expect(window.getByTestId("model-onboarding-notice")).toContainText("Open Settings > Model Providers");
 
     await window.keyboard.press(desktopShortcut(","));
     await expect(window.getByTestId("settings-surface")).toBeVisible();
-    await window.getByRole("button", { name: "Models", exact: true }).click();
-    await expect(window.locator(".view-header__title")).toHaveText("Models");
+    await window.getByRole("button", { name: "Default Model", exact: true }).click();
+    await expect(window.locator(".view-header__title")).toHaveText("Default Model");
 
     const enabledModelsSection = window.locator(".settings-section", {
       has: window.locator(".settings-section__title", { hasText: "Enabled models" }),

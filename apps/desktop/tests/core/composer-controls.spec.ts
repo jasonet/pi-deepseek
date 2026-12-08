@@ -121,18 +121,18 @@ test("supports keyboard shortcuts, slash menus, and topbar controls through the 
     await composer.fill("/model");
     await expect(optionsMenu).toBeVisible();
     await expect(optionsMenu).toContainText("No models available");
-    await expect(optionsMenu).toContainText("Open Settings > Models to enable models.");
+    await expect(optionsMenu).toContainText("Open Settings > Default Model to enable models.");
     await composer.fill("continue");
     await expect(optionsMenu).toHaveCount(0);
 
     const onboardingNotice = window.getByTestId("model-onboarding-notice");
     await expect(onboardingNotice).toContainText("No models available");
-    await expect(onboardingNotice).toContainText("Settings > Models");
+    await expect(onboardingNotice).toContainText("Settings > Default Model");
     await expect(window.getByTestId("send")).toBeDisabled();
 
-    await onboardingNotice.getByRole("button", { name: "Open Settings > Models" }).click();
+    await onboardingNotice.getByRole("button", { name: "Open Settings > Default Model" }).click();
     await expect(window.getByTestId("settings-surface")).toBeVisible();
-    await expect(window.locator(".view-header__title")).toHaveText("Models");
+    await expect(window.locator(".view-header__title")).toHaveText("Default Model");
     await window.getByRole("button", { name: "Back to app", exact: true }).click();
     await expect(window.getByTestId("send")).toBeDisabled();
 

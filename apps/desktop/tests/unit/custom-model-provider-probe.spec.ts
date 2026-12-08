@@ -120,15 +120,15 @@ test("probe resolves saved API key by providerId when apiKey is omitted", async 
     return new Response("Not found", { status: 404 });
   }) as typeof fetch;
 
-  const resolveSavedApiKey = async (providerId: string) => {
-    if (providerId === "custom-test-provider") return "saved-secret-token";
-    return undefined;
+  const resolveSavedHeaders = async (providerId: string) => {
+    if (providerId === "custom-test-provider") return { authorization: "Bearer saved-secret-token" };
+    return {};
   };
 
   const result = await probeCustomModelProvider({
     baseUrl: "http://127.0.0.1:8080/v1",
     providerId: "custom-test-provider",
-  }, fetcher, resolveSavedApiKey);
+  }, fetcher, resolveSavedHeaders);
 
   expect(result.ok).toBe(true);
   expect(authorizationHeader).toBe("Bearer saved-secret-token");

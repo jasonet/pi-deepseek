@@ -55,7 +55,7 @@ test("switches between app-global and per-repo model scope while worktrees inher
     });
 
     await openSettings(window);
-    await openSettingsSection(window, "Models");
+    await openSettingsSection(window, "Default Model");
     await expect(window.locator(".surface-toolbar__field")).toHaveCount(0);
     await expect(window.locator(".settings-select")).toHaveValue("openai:gpt-5");
 
@@ -63,7 +63,7 @@ test("switches between app-global and per-repo model scope while worktrees inher
     await window.getByRole("button", { name: "Per repo" }).click();
     await expect.poll(async () => (await getDesktopState(window)).modelSettingsScopeMode).toBe("per-repo");
 
-    await openSettingsSection(window, "Models");
+    await openSettingsSection(window, "Default Model");
     await expect(window.locator(".surface-toolbar__field")).toHaveCount(1);
     await expect(window.locator(".surface-toolbar__field option")).toHaveCount(2);
     await window.locator(".surface-toolbar__field select").selectOption({ label: rootWorkspaceA.name });
@@ -110,7 +110,7 @@ test("switches between app-global and per-repo model scope while worktrees inher
     await expect(window.getByRole("button", { name: "openai:gpt-4-turbo" }).first()).toBeVisible();
 
     await openSettings(window);
-    await openSettingsSection(window, "Models");
+    await openSettingsSection(window, "Default Model");
     await expect(window.locator(".surface-toolbar__field option")).toHaveCount(2);
     expect((await window.locator(".surface-toolbar__field option").allTextContents()).every((text) => !/Worktree/i.test(text))).toBeTruthy();
     await setEnabledModels(window, ["openai/gpt-5", "openai/gpt-4-turbo"], ["openai/gpt-4o"]);
@@ -141,7 +141,7 @@ async function openSettings(window: Page): Promise<void> {
   await expect(window.getByTestId("settings-surface")).toBeVisible();
 }
 
-async function openSettingsSection(window: Page, section: "General" | "Models"): Promise<void> {
+async function openSettingsSection(window: Page, section: "General" | "Default Model"): Promise<void> {
   await window.getByRole("button", { name: section, exact: true }).click();
   await expect(window.locator(".view-header__title")).toContainText(section);
 }

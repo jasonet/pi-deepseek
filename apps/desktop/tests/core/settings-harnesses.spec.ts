@@ -25,6 +25,7 @@ test("keeps Pi available and hides the fx thread option when fx is unavailable",
     await expect(window.getByRole("button", { name: "Use fx harness for new thread" })).toHaveCount(0);
 
     await window.keyboard.press(desktopShortcut(","));
+    await window.getByRole("navigation", { name: "Settings sections" }).getByRole("button", { name: "Harnesses", exact: true }).click();
     const settings = window.getByTestId("harness-settings");
     await expect(settings).toBeVisible();
     await expect(settings.getByText("Unavailable", { exact: true })).toBeVisible();
@@ -69,6 +70,10 @@ if (args[0] === "status") {
   if (!state.connected.includes(provider)) state.connected.push(provider);
   writeFileSync(statePath, JSON.stringify(state));
 } else if (args[0] === "provider") {
+  if (args[1] === "grok" && !state.catalogRecovered) {
+    console.error("fx provider: could not load the target model catalog (malformed_response)");
+    process.exit(1);
+  }
   state.active = args[1] === "gateway" ? "vercel" : args[1];
   writeFileSync(statePath, JSON.stringify(state));
 }
@@ -91,6 +96,7 @@ if (args[0] === "status") {
     await window.keyboard.press(desktopShortcut(","));
 
     await expect(window.getByTestId("settings-surface")).toBeVisible();
+    await window.getByRole("navigation", { name: "Settings sections" }).getByRole("button", { name: "Harnesses", exact: true }).click();
     await expect(window.locator(".view-header__title")).toHaveText("Harnesses");
     const settings = window.getByTestId("harness-settings");
     await expect(settings).toBeVisible();
@@ -111,6 +117,15 @@ if (args[0] === "status") {
     await expect(grokCard).toContainText("Connected", { timeout: 15_000 });
     await expect(codexCard).toContainText("Active");
     await expect.poll(async () => readFile(fxLogPath, "utf8")).toContain("login grok\nprovider codex");
+    await grokCard.getByRole("button", { name: "Use", exact: true }).click();
+    await expect(settings.getByText(/Could not activate Grok.*model catalog response/)).toBeVisible();
+    await expect(codexCard).toContainText("Active");
+    await expect(grokCard).toContainText("Connected");
+    const state = JSON.parse(await readFile(fxStatePath, "utf8"));
+    await writeFile(fxStatePath, JSON.stringify({ ...state, catalogRecovered: true }));
+    await grokCard.getByRole("button", { name: "Use", exact: true }).click();
+    await expect(grokCard).toContainText("Active");
+    await expect(settings.getByText(/Could not activate Grok/)).toHaveCount(0);
   } finally {
     await harness.close();
   }

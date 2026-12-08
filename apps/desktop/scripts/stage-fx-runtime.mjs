@@ -5,7 +5,7 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
-  rmSync,
+  writeFileSync,
   copyFileSync,
   chmodSync,
 } from "node:fs";
@@ -14,26 +14,26 @@ import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { pipeline } from "node:stream/promises";
 
-const FX_VERSION = "v0.0.5";
+const FX_VERSION = "v0.0.18";
 const here = dirname(fileURLToPath(import.meta.url));
 const desktopRoot = resolve(here, "..");
 const outputRoot = join(desktopRoot, "resources", "fx");
 const releases = {
   "darwin-arm64": {
     target: "macos-aarch64",
-    sha256: "2b98cc1a85c1cf5ea213f1df71cca79f7cbff65793d2a87282c04ca019cbd1c1",
+    sha256: "f37eea7eaf248f7a75765fc3f71be77bcfbc43eaef5cbe76d721dadb97479cfe",
   },
   "darwin-x64": {
     target: "macos-x86_64",
-    sha256: "0da4a90034c1afcd251a1a2cb237ea3a0013c965ad8c2a45b7713694b530ad8a",
+    sha256: "becc6f68d42ff20606cd783b72630287ab92bc6eef2d700ed39de17d52b7dd3e",
   },
   "linux-arm64": {
     target: "linux-aarch64",
-    sha256: "8bbcde6a41256c4fac4e0a022291cf02740419e27afabde3b8f45e7a4e393edb",
+    sha256: "432a343b7d0fb15dce454ab1e100401df1ee4f01fb1e689a64557e6b9a57ece5",
   },
   "linux-x64": {
     target: "linux-x86_64",
-    sha256: "d5639d173267774aa8228a474baf619a7076ac41a91023915007c865143429b1",
+    sha256: "e4912040c1fb2a1cda4162fd8f40fc66aa80a1a0a306af6332b5426bdcac99b6",
   },
 };
 
@@ -80,11 +80,12 @@ async function stageTarget(target) {
     return;
   }
   const destination = join(outputRoot, target);
-  if (existsSync(join(destination, "fx"))) {
-    log(`${target}: fx runtime already present at ${destination}`);
+  const versionPath = join(destination, "version.txt");
+  if (existsSync(join(destination, "fx")) && existsSync(versionPath) &&
+    readFileSync(versionPath, "utf8").trim() === FX_VERSION) {
+    log(`${target}: fx ${FX_VERSION} already present at ${destination}`);
     return;
   }
-  rmSync(destination, { recursive: true, force: true });
   mkdirSync(destination, { recursive: true });
   const localBinary = candidateLocalBinary(target);
   if (localBinary) {
@@ -96,6 +97,7 @@ async function stageTarget(target) {
       const source = existsSync(adjacentSource) ? adjacentSource : repoSource;
       if (existsSync(source)) copyFileSync(source, join(destination, name));
     }
+    writeFileSync(versionPath, FX_VERSION + "\n");
     log(`${target}: bundled local fx from ${localBinary}`);
     return;
   }
@@ -116,6 +118,7 @@ async function stageTarget(target) {
     stdio: "inherit",
   });
   chmodSync(join(destination, "fx"), 0o755);
+  writeFileSync(versionPath, FX_VERSION + "\n");
   log(`${target}: bundled fx ${FX_VERSION} (${actual.slice(0, 12)}…)`);
 }
 

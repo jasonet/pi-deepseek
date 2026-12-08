@@ -23,6 +23,13 @@ test("discovers a user-installed fx.exe on Windows before the bundled fallback",
   ]);
 });
 
+test("prefers the maintained bundled fx on macOS while honoring an explicit override", () => {
+  expect(buildFxBinaryCandidatePaths({
+    platform: "darwin", arch: "arm64", pathValue: "/usr/local/bin",
+    homeDirectory: "/Users/developer", bundledRoot: "/Taosi/resources/fx", binaryPath: "/opt/fx-test",
+  }).slice(0, 3)).toEqual(["/opt/fx-test", "/Taosi/resources/fx/darwin-arm64/fx", "/usr/local/bin/fx"]);
+});
+
 test("does not mistake an unrelated fx executable for the ACP runtime", () => {
   expect(isFxHelpOutputCompatible("fx 1.0 - file effects utility")).toBe(false);
   expect(isFxHelpOutputCompatible(`fx

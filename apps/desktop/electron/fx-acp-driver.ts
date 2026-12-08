@@ -122,20 +122,25 @@ export class FxAcpDriver implements SessionDriver {
     // the desktop settings is intentionally non-destructive: restore the user's
     // prior active provider after the new credential has been saved.
     const previousProvider = inspected.status.activeProvider;
+    let restoreFailure: string | undefined;
     if (previousProvider && previousProvider !== provider) {
-      await runFxCli(
-        inspected.binary,
-        ["provider", toFxRuntimeProvider(previousProvider)],
-        workspacePath,
-        FX_STATUS_TIMEOUT_MS,
-      );
+      try {
+        await runFxCli(
+          inspected.binary,
+          ["provider", toFxRuntimeProvider(previousProvider)],
+          workspacePath,
+          FX_STATUS_TIMEOUT_MS,
+        );
+      } catch (error) {
+        restoreFailure = `${fxProviderLabel(provider)} sign-in completed. fx could not restore ${fxProviderLabel(previousProvider)}. ${fxCliFailureMessage(error)}`;
+      }
     }
 
     const refreshed = await inspectFxCliBinary(inspected.binary, workspacePath);
     if (!refreshed) {
       throw new Error("fx login completed, but its updated account status could not be read.");
     }
-    return refreshed;
+    return restoreFailure ? { ...refreshed, message: restoreFailure } : refreshed;
   }
 
   async selectProvider(workspacePath: string, provider: FxAuthProvider): Promise<FxAuthStatus> {
@@ -144,14 +149,24 @@ export class FxAcpDriver implements SessionDriver {
     if (!inspected.status.connectedProviders.includes(provider)) {
       throw new Error("Connect this fx provider before selecting it.");
     }
-    await runFxCli(
-      inspected.binary,
-      ["provider", toFxRuntimeProvider(provider)],
-      workspacePath,
-      FX_STATUS_TIMEOUT_MS,
-    );
+    try {
+      await runFxCli(
+        inspected.binary,
+        ["provider", toFxRuntimeProvider(provider)],
+        workspacePath,
+        FX_STATUS_TIMEOUT_MS,
+      );
+    } catch (error) {
+      return {
+        ...inspected.status,
+        message: `Could not activate ${fxProviderLabel(provider)}. ${fxCliFailureMessage(error)}`,
+      };
+    }
     const refreshed = await inspectFxCliBinary(inspected.binary, workspacePath);
-    if (!refreshed) throw new Error("fx provider changed, but its model catalog could not be read.");
+    if (!refreshed) return { ...inspected.status, message: "fx accepted the provider change, but its updated status could not be read." };
+    if (refreshed.activeProvider !== provider) {
+      return { ...refreshed, message: `fx did not report ${fxProviderLabel(provider)} as active.` };
+    }
     return refreshed;
   }
 
@@ -1201,13 +1216,37 @@ async function inspectFxCliBinary(
     const status = parseFxAuthStatus(result.stdout);
     try {
       const models = await runFxCli(binary, ["models", "--json"], workspacePath, FX_STATUS_TIMEOUT_MS);
-      return withFxModels(status, models.stdout);
-    } catch {
-      return { ...status, message: "fx is connected, but its model catalog is currently unavailable." };
+      const next = withFxModels(status, models.stdout);
+      return next.models.length > 0 ? next : { ...status, message: "fx returned no usable models for the active provider." };
+    } catch (error) {
+      return { ...status, message: fxCliFailureMessage(error) };
     }
   } catch {
     return undefined;
   }
+}
+
+function fxProviderLabel(provider: FxAuthProvider): string {
+  if (provider === "grok") return "Grok";
+  return provider === "codex" ? "Codex" : "Vercel AI Gateway";
+}
+
+function fxCliFailureMessage(error: unknown): string {
+  const detail = errorMessage(error);
+  if (/malformed[_ ]response/i.test(detail)) {
+    return "fx received a model catalog response it could not read. The account connection is still saved.";
+  }
+  if (/AuthenticationRejected|\(authentication\)|(?:Codex|Grok) credential is unavailable/i.test(detail)) {
+    return "The provider rejected the model catalog credentials. Check the provider’s sign-in before retrying.";
+  }
+  if (/rate[_ ]?limited/i.test(detail)) return "The provider is rate-limiting model catalog requests. Try again shortly.";
+  if (/target model catalog is empty/i.test(detail)) return "The provider returned an empty model catalog.";
+  if (/TransportFailure|GatewayUnavailable/i.test(detail) ||
+    (/catalog/i.test(detail) && /network|transport|timeout|timed out|unavailable/i.test(detail))) {
+    return "fx could not reach the provider’s model catalog. Try again.";
+  }
+  if (/timed out/i.test(detail)) return "fx timed out while contacting the provider. Try again.";
+  return "fx could not load the provider’s model catalog. Try again.";
 }
 
 function runFxCli(
@@ -1249,7 +1288,7 @@ function runFxCli(
     child.stdout.on("data", (chunk: Buffer) => capture(stdout, chunk));
     child.stderr.on("data", (chunk: Buffer) => capture(stderr, chunk));
     child.on("error", (error) => finish(() => reject(error)));
-    child.on("exit", (code, signal) => {
+    child.on("close", (code, signal) => {
       finish(() => {
         if (code === 0) {
           resolve({
@@ -1258,11 +1297,18 @@ function runFxCli(
           });
           return;
         }
-        reject(new Error(
-          signal
-            ? `fx ${args[0] ?? "command"} was interrupted (${signal}).`
-            : `fx ${args[0] ?? "command"} failed with exit code ${code ?? "unknown"}.`,
-        ));
+        const command = args[0] ?? "command";
+        const fallback = signal
+          ? `fx ${command} was interrupted (${signal}).`
+          : `fx ${command} failed with exit code ${code ?? "unknown"}.`;
+        if (command === "models" || command === "provider") {
+          const output = Buffer.concat(stdout).toString("utf8") + Buffer.concat(stderr).toString("utf8");
+          // Recognize CLI diagnostic categories without surfacing raw provider output.
+          const reason = /malformed[_ ]response|AuthenticationRejected|\(authentication\)|(?:Codex|Grok) credential is unavailable|target model catalog is empty|could not load the target model catalog \((?:network|timeout|transport|gateway_unavailable|rate_limited)\)|TransportFailure|GatewayUnavailable|RateLimited|model catalog is unavailable/i.exec(output)?.[0];
+          reject(new Error(reason ?? fallback));
+        } else {
+          reject(new Error(fallback));
+        }
       });
     });
     child.stdin.end();

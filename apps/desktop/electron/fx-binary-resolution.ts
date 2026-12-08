@@ -51,6 +51,8 @@ export function buildFxBinaryCandidatePaths(
     : [];
 
   return [
-    ...new Set([explicit, ...systemCandidates, ...bundledCandidates]),
+    ...new Set(platform === "win32"
+      ? [explicit, ...systemCandidates, ...bundledCandidates]
+      : [explicit, ...bundledCandidates, ...systemCandidates]),
   ].filter((candidate): candidate is string => Boolean(candidate));
 }

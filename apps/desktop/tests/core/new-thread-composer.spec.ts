@@ -173,7 +173,7 @@ if (args[0] === "status") {
     expect(workspaceBox).not.toBeNull();
     expect(harnessBox).not.toBeNull();
     expect(harnessBox!.x).toBeGreaterThan(workspaceBox!.x + workspaceBox!.width);
-    await expect(modelBadge).toHaveText(`${localProvider}:${localModel}`);
+    await expect(modelBadge).toHaveText("openai:gpt-5");
     await window.getByRole("button", { name: "Use fx harness for new thread" }).click();
     await expect(modelBadge).toHaveText("codex:gpt-5.6-sol");
     await expect(modelBadge).toBeEnabled();

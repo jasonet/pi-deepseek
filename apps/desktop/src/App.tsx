@@ -2812,12 +2812,12 @@ export default function App() {
     return en;
   };
   const settingsNav = [
-    { id: "providers", label: nav("Providers", "提供商", "提供者", "プロバイダー") },
+    { id: "providers", label: t("settings.providers") },
     { id: "appearance", label: nav("Appearance", "外观", "外觀", "外観") },
     { id: "general", label: nav("General", "通用", "一般", "一般") },
     { id: "harnesses", label: nav("Harnesses", "运行引擎", "運行引擎", "ハーネス") },
     { id: "dsh", label: nav("DeepSeek Harness", "DSH 设置", "DSH 設定", "DSH 設定") },
-    { id: "models", label: nav("Models", "模型", "模型", "モデル") },
+    { id: "models", label: t("settings.models") },
     { id: "tools", label: nav("External tools", "外部工具", "外部工具", "外部ツール") },
     { id: "notifications", label: nav("Notifications", "通知", "通知", "通知") },
   ] as const;
